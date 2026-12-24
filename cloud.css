@@ -1,0 +1,19 @@
+.app[hidden] { display: none !important; }
+.account-gate { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(ellipse at top left,#e4ddff 0,transparent 56%),var(--bg); }
+.account-card { width: min(460px,100%); background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 24px 80px #16213e18; padding: 32px; display: flex; flex-direction: column; gap: 16px; }
+.account-logo { width: 52px; height: 52px; display: grid; place-items: center; background: linear-gradient(135deg,#9e87ff,#654be3); color: white; font-weight: 850; border-radius: 15px; font-size: 20px; }
+.account-card h1 { font-size: 26px; letter-spacing: -.8px; line-height: 1.2; }
+.account-card h2 { font-size: 19px; }
+.account-card form { display: flex; flex-direction: column; gap: 15px; }
+.account-card form label { display: flex; flex-direction: column; gap: 5px; font-weight: 650; font-size: 12px; }
+.account-card .btn { width: 100%; }
+.account-links { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+.account-alert { padding: 10px 12px; border-radius: 9px; background: var(--soft); color: var(--text); overflow-wrap: anywhere; font-size: 12px; }
+.account-alert:empty { display: none; }
+.account-alert.error { color: var(--red); border: 1px solid var(--red); background: var(--card); }
+.sync-gate { position: fixed; inset: 0; background: #10162a9c; display: grid; place-items: center; z-index: 140; padding: 16px; }
+.sync-gate .account-card { width: min(420px,100%); }
+.sync-gate .actions { flex-direction: column; align-items: stretch; }
+#accountButton { flex: none; }
+@media(max-width:700px) { .account-card { padding: 24px; } .topbar .searchbar { display: none; } }
+@media print { .account-gate,.sync-gate { display:none!important; } }
