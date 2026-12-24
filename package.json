@@ -1,0 +1,12 @@
+{
+  "name": "businessflow-360-ai",
+  "version": "1.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --test tests/build.test.cjs"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": { "@supabase/supabase-js": "2.121.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
