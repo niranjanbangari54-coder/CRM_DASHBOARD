@@ -24,7 +24,7 @@ function approval(response){
   fail(502,'Sandbox approval link not verified.');
 }
 function config(env){
-  if(env.BILLING_SANDBOX_ENABLED!=='true'||env.VERCEL_ENV==='production')return null;
+  if(env.BILLING_SANDBOX_ENABLED!=='true'||env.PHASE_2D_LOCAL_TEST!=='true'||env.VERCEL||env.VERCEL_ENV)return null;
   // A separate explicit test database and origin are required, never use app's existing production configuration.
   const url=(env.BILLING_SANDBOX_SUPABASE_URL||'').replace(/\/$/,'');
   const key=env.BILLING_SANDBOX_SUPABASE_SERVICE_KEY;
@@ -34,9 +34,9 @@ function config(env){
   try{db=new URL(url);app=new URL(env.BILLING_SANDBOX_APP_ORIGIN);}catch{return null;}
   if(db.host===LIVE_DB||db.host==='crmdashboard-gilt.vercel.app'||app.host==='crmdashboard-gilt.vercel.app')return null;
   const local=db.origin==='http://127.0.0.1:54321'||db.origin==='http://localhost:54321';
-  if(!local && !(db.protocol==='https:'&&/^[a-z0-9-]+\.supabase\.co$/.test(db.host)))return null;
+  if(!local)return null;
   if(db.origin!==url||app.origin!==env.BILLING_SANDBOX_APP_ORIGIN||
-    !(app.protocol==='https:'||['http://127.0.0.1:3000','http://localhost:3000'].includes(app.origin)))return null;
+    !['http://127.0.0.1:3000','http://localhost:3000'].includes(app.origin))return null;
   if(!key||!client||!secret||!isId(merchant)||!isId(webhook))return null;
   return {url,key,client,secret,merchant,webhook,origin:app.origin};
 }
@@ -92,14 +92,25 @@ function orderEvidence(order,row,c){
 function subscriptionEvidence(sub,row){
   if(sub?.id!==row.provider_id||sub.plan_id!==PLANS[row.plan_code].paypal||sub.custom_id!==row.id||
     sub.plan_overridden===true||String(sub.quantity)!=='1')fail(409,'Subscription identity or plan did not verify.');
-  if(['CANCELLED','SUSPENDED','EXPIRED'].includes(sub.status))return {status:'review'};
+  const bill=sub.billing_info, last=bill?.last_payment;
+  if(['SUSPENDED','EXPIRED'].includes(sub.status))return {status:'review'};
+  if(bill&&(bill.failed_payments_count==null||Number(bill.failed_payments_count)!==0||
+      (bill.outstanding_balance&&!money(bill.outstanding_balance,0))))return {status:'review'};
+  if(sub.status==='CANCELLED'){
+    // Cancelled API records typically omit next billing time. Only preserve a
+    // previously verified period; require matching last payment if one exists.
+    if(row.last_payment_at&&(!last||!money(last.amount,row.amount_cents)||
+        Date.parse(last.time)!==Date.parse(row.last_payment_at)))return {status:'review'};
+    if(row.last_payment_at&&!bill)return {status:'review'};
+    return {status:'cancelled'};
+  }
   if(sub.status!=='ACTIVE')return {status:'pending'};
-  const bill=sub.billing_info, last=bill?.last_payment, next=Date.parse(bill?.next_billing_time), paid=Date.parse(last?.time);
-  if(Number(bill?.failed_payments_count||0)>0||(bill?.outstanding_balance&&!money(bill.outstanding_balance,0)))return {status:'review'};
   if(!last)return {status:'pending'};
-  if(!money(last.amount,row.amount_cents)||!Number.isFinite(paid)||paid>Date.now()+300000||!Number.isFinite(next)||next<=paid)return {status:'review'};
-  if(next<=Date.now())return {status:'review'};
-  return {status:'confirmed',paidThrough:new Date(next).toISOString()};
+  const next=Date.parse(bill.next_billing_time),paid=Date.parse(last.time);
+  if(!money(last.amount,row.amount_cents)||!Number.isFinite(paid)||paid>Date.now()+300000||
+     paid<Date.parse(row.created_at)-300000||!Number.isFinite(next)||next<=paid||
+     next>paid+32*86400000)return {status:'review'};
+  return {status:'confirmed',paidThrough:new Date(next).toISOString(),lastPaymentAt:new Date(paid).toISOString()};
 }
 function publicRow(row){
   if(!row)return null;
@@ -125,11 +136,12 @@ const subscriptionEvents=new Set(['BILLING.SUBSCRIPTION.CREATED','BILLING.SUBSCR
 const saleEvents=new Set(['PAYMENT.SALE.COMPLETED','PAYMENT.SALE.REFUNDED','PAYMENT.SALE.REVERSED']);
 const orderEvents=new Set(['CHECKOUT.ORDER.APPROVED','CHECKOUT.ORDER.COMPLETED','CHECKOUT.ORDER.VOIDED']);
 const captureEvents=new Set(['PAYMENT.CAPTURE.COMPLETED','PAYMENT.CAPTURE.PENDING','PAYMENT.CAPTURE.DENIED','PAYMENT.CAPTURE.REFUNDED','PAYMENT.CAPTURE.REVERSED']);
-const reviewEvents=new Set(['BILLING.SUBSCRIPTION.CANCELLED','BILLING.SUBSCRIPTION.SUSPENDED','BILLING.SUBSCRIPTION.EXPIRED','BILLING.SUBSCRIPTION.PAYMENT.FAILED','PAYMENT.SALE.REFUNDED','PAYMENT.SALE.REVERSED','PAYMENT.CAPTURE.REFUNDED','PAYMENT.CAPTURE.REVERSED','PAYMENT.CAPTURE.DENIED','CHECKOUT.ORDER.VOIDED']);
+const reviewEvents=new Set(['BILLING.SUBSCRIPTION.SUSPENDED','BILLING.SUBSCRIPTION.EXPIRED','BILLING.SUBSCRIPTION.PAYMENT.FAILED','PAYMENT.SALE.REFUNDED','PAYMENT.SALE.REVERSED','PAYMENT.CAPTURE.REFUNDED','PAYMENT.CAPTURE.REVERSED','PAYMENT.CAPTURE.DENIED','CHECKOUT.ORDER.VOIDED']);
 
 function createHandler({env=process.env,fetcher=globalThis.fetch,clientFactory=createClient}={}){
   const c=config(env);
-  if(!c)return async()=>reply(503,{error:'Sandbox billing disabled.'});
+  // Phase 2D cannot contact PayPal: tests must supply an in-process fake provider.
+  if(!c||fetcher===globalThis.fetch)return async()=>reply(503,{error:'Sandbox billing disabled.'});
   const db=clientFactory(c.url,c.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
   const pp=paypal(c,fetcher);
   async function rpc(name,args){
@@ -155,7 +167,7 @@ function createHandler({env=process.env,fetcher=globalThis.fetch,clientFactory=c
   }
   async function record(row,evidence,event){
     return rpc('bf_sandbox_record',{p_checkout:row.id,p_provider:row.provider_id,p_status:evidence.status,
-      p_payment:evidence.payment||null,p_paid_through:evidence.paidThrough||null,p_event:event?.id||null,p_event_type:event?.event_type||null});
+      p_payment:evidence.payment||null,p_paid_through:evidence.paidThrough||null,p_last_payment_at:evidence.lastPaymentAt||null,p_event:event?.id||null,p_event_type:event?.event_type||null});
   }
   async function reconcile(row,event,capture=false){
     if(!row?.provider_id||row.status==='review')return row;
@@ -164,6 +176,12 @@ function createHandler({env=process.env,fetcher=globalThis.fetch,clientFactory=c
     if(row.billing_mode==='monthly'){
       const sub=await pp('/v1/billing/subscriptions/'+row.provider_id);
       evidence=subscriptionEvidence(sub,row);
+      // Do not acknowledge a signed cancellation while the provider's read
+      // still says ACTIVE; retry until authoritative status agrees.
+      if(event?.event_type==='BILLING.SUBSCRIPTION.CANCELLED'&&evidence.status!=='cancelled'&&evidence.status!=='review')
+        fail(503,'Cancellation awaiting provider confirmation.');
+      // Confirmed cancellation is terminal; a stale ACTIVE response cannot
+      // grant or extend paid access, even if the event arrives out of order.
     }else{
       const path='/v2/checkout/orders/'+row.provider_id;
       let order=await pp(path);

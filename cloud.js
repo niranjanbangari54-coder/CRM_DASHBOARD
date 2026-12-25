@@ -6,7 +6,7 @@ let accountLoading = false, authBusy = false, pendingSave = false, failedSave = 
 let recoveryMode = /(?:^|[&#?])type=recovery(?:&|$)/.test(location.hash + location.search);
 let generation = 0;
 const versions = new Map(), savedSnapshots = new Map();
-const billingStates = new Map(), sandboxStates = new Map();
+const billingStates = new Map(), sandboxStates = new Map(), entitlementStates = new Map();
 const sandboxPrice = {starter:29900,professional:79900,business:149900};
 const sandboxEnabled=()=>window.BUSINESSFLOW_CONFIG?.sandboxBilling===true;
 let billingViewId = null;
@@ -48,7 +48,7 @@ function resetTransient(){
   document.querySelector('#searchResults').classList.add('hide');
 }
 function clearCloud(){
-  cloudMode=false;signedUser=null;versions.clear();savedSnapshots.clear();billingStates.clear();sandboxStates.clear();billingViewId=null;
+  cloudMode=false;signedUser=null;versions.clear();savedSnapshots.clear();billingStates.clear();sandboxStates.clear();entitlementStates.clear();billingViewId=null;
   state={active:null,workspaces:[],dark:false};resetTransient();
 }
 function hideApp(){appRoot.hidden=true;appRoot.inert=true;gate.classList.remove('hide')}
@@ -119,6 +119,7 @@ async function cloudSave(message='Workspace saved'){
     }
     if(generation!==activeGeneration)return false;
     versions.set(w.id,rev);savedSnapshots.set(w.id,serialized);pendingSave=false;closeSync();
+    void requestEntitlement(w.id);
     toast(message+' · saved to cloud');return true;
   }catch(e){
     if(generation!==activeGeneration)return false;
@@ -241,7 +242,7 @@ function billingStatusMarkup(result) {
   const detail={
     not_started:'Start a 14-day Starter pilot trial for this workspace. No payment details required.',
     trialing:days+' day'+(days===1?'':'s')+' remaining when last checked. Ends '+expiry+'.',
-    expired:'Your trial ended '+expiry+'. Pilot records remain available.',
+    expired:'Your trial ended '+expiry+'. Your records remain available in read-only mode.',
     used_elsewhere:'This account has already used its one pilot trial.'
   };
   return '<section class="card cardBody" style="margin-bottom:16px"><div class="actions">'+badge(labels[result.status],result.status==='trialing'?'green':'neutral')+'</div><h2 class="sectionTitle" style="margin-top:8px">Starter pilot trial</h2><p class="muted">'+esc(detail[result.status])+'</p></section>';
@@ -315,8 +316,8 @@ actions.sandboxOpen=()=>{
 pages.billing=()=>{
   if(!cloudMode)return originalBillingPage();
   const entry=billingStates.get(W().id);
-  const header=head('Subscription plans','USD monthly pricing · Test pilot. No real payments or automatic renewal.',act('Refresh status','refreshBilling'));
-  const note='<div class="panelnote" style="margin-bottom:16px">Trial tracking only. Paid features, team limits, automatic renewals and expiry-based restrictions are not active. Your existing pilot records stay accessible.</div>';
+  const header=head('Subscription plans','USD monthly pricing · Local sandbox only. Checkout disabled.',act('Refresh status','refreshBilling'));
+  const note='<div class="panelnote" style="margin-bottom:16px">Monthly test entitlement and trial access are enforced by the local database. Team limits, plan-specific features, one-time access and real checkout are not enabled. Read-only workspaces retain existing records and exports.</div>';
   if(!entry||entry.loading)return header+note+'<div class="card cardBody" role="status">Checking subscription status…</div>';
   if(entry.error)return header+note+'<div class="card cardBody" role="status"><strong>Subscription status unavailable.</strong><p class="muted">Refresh status or contact the administrator to confirm the Phase 2 database migration.</p></div>';
   const result=entry.result;
@@ -348,6 +349,7 @@ async function requestBilling(start=false){
     if(g!==generation||!cloudMode)return;
     if(error||!validBillingResponse(data))throw Error('Subscription status unavailable');
     billingStates.set(workspaceId,{result:data});
+    if(start)await requestEntitlement(workspaceId);
     if(page==='billing'&&W().id===workspaceId){render();if(start&&data.status==='trialing')toast('Pilot trial confirmed by database');}
   }catch{
     if(g!==generation||!cloudMode)return;
@@ -359,6 +361,95 @@ actions.refreshBilling=()=>requestBilling();
 actions.startPilotTrial=()=>requestBilling(true);
 
 actions.reloadCloud=()=>{if(cloudMode&&!pendingSave&&!failedSave)loadCloud()};
+// Phase 2D: UI is a convenience layer; the DB write RPC enforces access.
+const readOnlyActions=new Set(['menu','theme','closeModal','overlayClose','newWorkspace','goInvoices','goDashboard',
+  'invoiceView','printInvoice','backup','audit','exportProducts','exportSales','exportCustomers','exportExpenses',
+  'refreshBilling','startPilotTrial','reloadCloud','refreshEntitlement']);
+const phase2D=()=>window.BUSINESSFLOW_CONFIG?.sandboxEntitlements===true;
+const guarded=()=>cloudMode&&phase2D();
+const validEntitlementStates=new Set(['not_started','pending','trialing','trial_expired','used_elsewhere',
+  'paid','paid_expired','cancelled_paid','cancelled_expired','review','unsupported_payment']);
+function entitlementWritable(){
+  if(!guarded())return true;
+  const e=entitlementStates.get(W()?.id);
+  return !!(e?.result?.can_write&&performance.now()<e.deadline);
+}
+function applyEntitlementUI(){
+  if(!guarded()||!W())return;
+  const e=entitlementStates.get(W().id),r=e?.result,writable=entitlementWritable();
+  const labels={not_started:'Start a trial to edit',pending:'Awaiting verified payment',trialing:'Trial access',
+    trial_expired:'Trial expired',used_elsewhere:'Trial used on another workspace',paid:'Paid access',
+    paid_expired:'Paid period expired',cancelled_paid:'Cancelled — paid access continues',
+    cancelled_expired:'Cancelled — paid period ended',review:'Payment needs review',unsupported_payment:'One-time entitlements not enabled'};
+  const label=e?.error?'Access check unavailable':labels[r?.state]||'Checking access';
+  let banner=document.querySelector('#entitlementBanner');
+  if(!banner){
+    banner=document.createElement('div');banner.id='entitlementBanner';banner.className='panelnote';
+    banner.style.marginBottom='16px';banner.setAttribute('role','status');
+    document.querySelector('#content').prepend(banner);
+  }
+  const date=r?.access_until?new Date(r.access_until).toLocaleString():null;
+  const description=label+(date?' · '+(writable?'Access until ':'Period ends ')+date:'')+
+    ' · '+(writable?'Editing enabled':'Read-only: view and export saved records.');
+  banner.innerHTML='<strong>'+esc(description)+'</strong> '+act('Refresh access','refreshEntitlement')+
+    (page!=='billing'&&!writable?' <button class="btn small" data-page="billing">Subscription plans</button>':'');
+  document.querySelector('#roleLabel').textContent=writable?'Sandbox · edit access':'Sandbox · read-only';
+  // Disable existing write buttons and mutation inputs; restore only those we disabled.
+  for(const el of document.querySelectorAll('#content [data-action],#modalRoot [data-action],#searchResults [data-action],[data-question],select[data-lead],#cartPanel input,#cartPanel select,#askForm input,#askForm button,#modalForm button[type=submit]')){
+    const canUse=(el.dataset.action&&readOnlyActions.has(el.dataset.action))||
+      (el.closest('#modalForm')?.dataset.blankWorkspace==='true');
+    if(!writable&&!canUse&&!el.disabled){el.disabled=true;el.dataset.entitlementDisabled='true';}
+    else if(writable&&el.dataset.entitlementDisabled==='true'){el.disabled=false;delete el.dataset.entitlementDisabled;}
+  }
+}
+async function requestEntitlement(id=W()?.id){
+  if(!guarded()||!signedUser||!id||pendingSave||failedSave||!versions.has(id))return;
+  const previous=entitlementStates.get(id);
+  if(previous?.loading)return;
+  const g=generation,start=performance.now();
+  entitlementStates.set(id,{...previous,loading:true});
+  try{
+    const {data,error}=await accountClient.rpc('bf_workspace_entitlement',{p_workspace:id});
+    if(g!==generation||!guarded())return;
+    const now=Date.parse(data?.server_now),until=Date.parse(data?.access_until);
+    if(error||data?.mode!=='sandbox_entitlements'||!validEntitlementStates.has(data.state)||
+       typeof data.can_write!=='boolean'||!Number.isFinite(now)||
+       (data.can_write&&(!['paid','cancelled_paid','trialing'].includes(data.state)||!Number.isFinite(until)||until<=now)))throw Error('Invalid access response');
+    entitlementStates.set(id,{result:data,deadline:start+Math.max(0,until-now)});
+  }catch{
+    if(g!==generation||!guarded())return;
+    entitlementStates.set(id,{error:true});
+  }
+  if(W()?.id===id)applyEntitlementUI();
+}
+actions.refreshEntitlement=()=>requestEntitlement();
+const originalWorkspaceForm=workspaceForm;
+workspaceForm=function(edit=false){
+  if(edit&&guarded()&&!entitlementWritable()){toast('Workspace is read-only.','error');return;}
+  originalWorkspaceForm(edit);
+  if(!edit&&guarded())document.querySelector('#modalForm')?.setAttribute('data-blank-workspace','true');
+  if(guarded())applyEntitlementUI();
+};
+// Capture before the original delegated handlers. Prevent editing even if a
+// previously opened form or dynamically inserted button is still visible.
+for(const type of ['click','submit','change']){
+  document.addEventListener(type,event=>{
+    if(!guarded()||entitlementWritable())return;
+    const el=event.target;
+    const button=el.closest('[data-action],[data-question]');
+    const denied=(type==='click'&&button&&!readOnlyActions.has(button.dataset.action))||
+      (type==='submit'&&((el.id==='modalForm'&&el.dataset.blankWorkspace!=='true')||el.id==='askForm'))||
+      (type==='change'&&(el.matches('select[data-lead]')||el.closest('#cartPanel')));
+    if(denied){event.preventDefault();event.stopImmediatePropagation();toast('Workspace is read-only. Check subscription access.','error');applyEntitlementUI();}
+  },true);
+}
+setInterval(()=>{
+  if(!guarded()||!W()||pendingSave||failedSave)return;
+  // Update immediately when the last server-confirmed access deadline arrives.
+  applyEntitlementUI();void requestEntitlement();
+},15000);
+window.addEventListener('focus',()=>{if(guarded()){applyEntitlementUI();void requestEntitlement();}});
+
 const renderOriginal=render;
 render=function(){
   renderOriginal();
@@ -366,6 +457,7 @@ render=function(){
   accountButton.textContent=cloudMode?'Sign out':'Sign in';
   document.querySelector('#ownerLabel').textContent=cloudMode?'Business owner':'Demo owner';
   document.querySelector('#roleLabel').textContent=cloudMode?'Signed in · pilot':'Local demo';
+  if(guarded()){applyEntitlementUI();if(!entitlementStates.has(W().id))void requestEntitlement();}
   const nextBillingView=cloudMode&&page==='billing'?W().id:null;
   if(nextBillingView!==billingViewId){
     billingViewId=nextBillingView;
@@ -376,7 +468,7 @@ render=function(){
 window.addEventListener('beforeunload',e=>{if(pendingSave||failedSave){e.preventDefault();e.returnValue=''}});
 async function boot(){
   const c=window.BUSINESSFLOW_CONFIG||{};
-  if(!c.url||!c.publishableKey||typeof window.createBusinessFlowClient!=='function'){authScreen('login','Supabase configuration or SDK is not available.',true);return}
+  if(!['http://127.0.0.1:54321','http://localhost:54321'].includes(c.url)||!c.sandboxEntitlements||!c.publishableKey||typeof window.createBusinessFlowClient!=='function'){authScreen('login','Supabase configuration or SDK is not available.',true);return}
   try{
     accountClient=window.createBusinessFlowClient(c.url,c.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});
     accountClient.auth.onAuthStateChange((event,session)=>{

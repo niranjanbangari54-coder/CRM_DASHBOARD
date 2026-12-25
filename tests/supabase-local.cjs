@@ -46,6 +46,9 @@ async function main() {
   const rows = must(await a.client.from('workspace_members').select('role').eq('workspace_id',w), 'Read membership');
   assert.deepEqual(rows,[{role:'owner'}]);
   assert.equal(must(await a.client.from('workspace_data').select('revision').eq('workspace_id',w),'Read workspace data')[0].revision,1);
+  assert.equal(must(await status(a.client,w),'Read initial trial').status,'not_started');
+  denied(await a.client.rpc('bf_save_workspace',{...args,p_expected_revision:1}),'Read-only before trial');
+  assert.equal(must(await start(a.client,w),'Start trial before edits').status,'trialing');
   const data = { ...payload, products:[{id:'fake-cake',name:'Example cake',price:10000}] };
   const saveArgs = {...args, p_payload:data, p_expected_revision:1};
   assert.equal(must(await a.client.rpc('bf_save_workspace',saveArgs),'Save workspace'),2);
@@ -57,7 +60,7 @@ async function main() {
   denied(await anonymous.from('workspace_data').select('workspace_id'),'Anonymous data read');
   denied(await anonymous.rpc('bf_create_workspace',args),'Anonymous workspace creation');
   let s = must(await status(a.client,w),'Read subscription');
-  assert.equal(s.status,'not_started');
+  assert.equal(s.status,'trialing');
   assert.deepEqual(s.plans.map(p=>[p.code,p.monthly_price_cents,p.currency]),[['starter',2900,'USD'],['professional',7900,'USD'],['business',14900,'USD']]);
   s = must(await start(a.client,w),'Start trial');
   assert.equal(s.status,'trialing');

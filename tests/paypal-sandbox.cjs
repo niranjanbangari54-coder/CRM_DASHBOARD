@@ -60,7 +60,7 @@ async function main(){
   const state=JSON.parse(execFileSync('supabase',['status','-o','json'],{encoding:'utf8'}));
   const url=state.API_URL,anon=state.ANON_KEY||state.PUBLISHABLE_KEY,service=state.SERVICE_ROLE_KEY||state.SECRET_KEY;
   assert.ok(['http://127.0.0.1:54321','http://localhost:54321'].includes(url));assert.ok(anon&&service);
-  const env={BILLING_SANDBOX_ENABLED:'true',BILLING_SANDBOX_SUPABASE_URL:url,BILLING_SANDBOX_SUPABASE_SERVICE_KEY:service,
+  const env={PHASE_2D_LOCAL_TEST:'true',BILLING_SANDBOX_ENABLED:'true',BILLING_SANDBOX_SUPABASE_URL:url,BILLING_SANDBOX_SUPABASE_SERVICE_KEY:service,
     BILLING_SANDBOX_APP_ORIGIN:ORIGIN,PAYPAL_SANDBOX_CLIENT_ID:'fake',PAYPAL_SANDBOX_CLIENT_SECRET:'fake',
     PAYPAL_SANDBOX_MERCHANT_ID:merchant,PAYPAL_SANDBOX_WEBHOOK_ID:'TESTWEBHOOK'};
   assert.equal(config({...env,VERCEL_ENV:'production'}),null);
@@ -90,11 +90,13 @@ async function main(){
     return {status:response.status,body:await response.json()};
   }
   const w=await workspace(a);
+  const entitlement=async id=>must(await a.client.rpc('bf_workspace_entitlement',{p_workspace:id}));
+  assert.equal((await entitlement(w)).can_write,false);
   assert.equal((await call('status',null,{workspace_id:w})).status,401);
   assert.equal((await call('status',b,{workspace_id:w})).status,403);
   assert.equal((await call('checkout',b,{workspace_id:w,plan:'starter',billing_mode:'one_time'})).status,403);
   assert.ok((await a.client.rpc('bf_sandbox_checkout',{p_user:a.id,p_workspace:w,p_plan:'starter',p_mode:'monthly'})).error);
-  assert.ok((await a.client.rpc('bf_sandbox_record',{p_checkout:randomUUID(),p_provider:'X',p_status:'confirmed',p_payment:'X',p_paid_through:null,p_event:null,p_event_type:null})).error);
+  assert.ok((await a.client.rpc('bf_sandbox_record',{p_checkout:randomUUID(),p_provider:'X',p_status:'confirmed',p_payment:'X',p_paid_through:null,p_last_payment_at:null,p_event:null,p_event_type:null})).error);
   const checkout=async (workspace_id,plan,billing_mode)=>call('checkout',a,{workspace_id,plan,billing_mode,amount_cents:1,provider_id:'attacker'});
   let r=await checkout(w,'starter','one_time');assert.equal(r.status,200,JSON.stringify(r));assert.equal(r.body.checkout.amount_cents,29900);
   const first=r.body.checkout;
@@ -127,9 +129,12 @@ async function main(){
         const activation={id:'ACT-'+code,event_type:'BILLING.SUBSCRIPTION.ACTIVATED',resource:{id:sub.id}};
         assert.equal((await call('webhook',null,activation,validHeaders)).status,200);
         assert.equal((await call('status',a,{workspace_id:wi})).body.checkout.status,'confirmed');
+        const paid=await entitlement(wi);assert.equal(paid.state,'paid');assert.equal(paid.can_write,true);
         const cancelled={id:'CANCEL-'+code,event_type:'BILLING.SUBSCRIPTION.CANCELLED',resource:{id:sub.id}};
         sub.status='CANCELLED';assert.equal((await call('webhook',null,cancelled,validHeaders)).status,200);
-        assert.equal((await call('status',a,{workspace_id:wi})).body.checkout.status,'review');
+        assert.equal((await call('status',a,{workspace_id:wi})).body.checkout.status,'cancelled');
+        const cancelledAccess=await entitlement(wi);assert.equal(cancelledAccess.state,'cancelled_paid');
+        assert.equal(cancelledAccess.can_write,true);assert.equal(cancelledAccess.access_until,paid.access_until);
       }else{
         const o=[...fake.orders.values()].at(-1);o.status='APPROVED';o.purchase_units[0].amount.value='0.01';
         const count=fake.captures.size;assert.equal((await call('capture',a,{workspace_id:wi})).status,409);assert.equal(fake.captures.size,count);
@@ -142,4 +147,5 @@ async function main(){
   assert.equal((await call('status',a,{workspace_id:wrong})).body.checkout,null);
   console.log('PASS: isolated real database + mocked PayPal: all six server prices, wrong price rejection, owner/anonymous denial, retry and capture idempotence, verified webhook refunds/cancellation, forged webhook rejection, subscription payment evidence, and production guard.');
 }
-main().catch(e=>{console.error(e.message);process.exitCode=1;});
+if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1;});
+module.exports={fakePayPal,validHeaders};
