@@ -1,0 +1,79 @@
+# Read-only diagnostic for an existing PayPal sandbox subscription.
+name: Check Existing PayPal Sandbox Subscription
+on:
+  push:
+    branches: [phase-2b-billing-test]
+    paths: ['.github/workflows/check-paypal-sandbox-subscription.yml']
+permissions: {}
+jobs:
+  check-subscription:
+    if: github.ref == 'refs/heads/phase-2b-billing-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: paypal-sandbox
+    steps:
+      - name: Read only existing sandbox subscription status
+        env:
+          PAYPAL_SANDBOX_CLIENT_ID: ${{ secrets.PAYPAL_SANDBOX_CLIENT_ID }}
+          PAYPAL_SANDBOX_CLIENT_SECRET: ${{ secrets.PAYPAL_SANDBOX_CLIENT_SECRET }}
+          PAYPAL_SANDBOX_SUBSCRIPTION_ID: ${{ secrets.PAYPAL_SANDBOX_SUBSCRIPTION_ID }}
+        shell: bash
+        run: |
+          node <<'NODE'
+          const base = 'https://api-m.sandbox.paypal.com';
+          const client = process.env.PAYPAL_SANDBOX_CLIENT_ID;
+          const secret = process.env.PAYPAL_SANDBOX_CLIENT_SECRET;
+          const subscription = process.env.PAYPAL_SANDBOX_SUBSCRIPTION_ID;
+          const fail = (msg) => { console.error('FAIL: ' + msg); process.exitCode = 1; };
+          const dateOK = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) && Number.isFinite(Date.parse(value));
+          async function check() {
+            if (!client || !secret || !/^I-[A-Z0-9]{1,50}$/.test(subscription || '')) return fail('Missing or invalid sandbox environment configuration.');
+            const auth = await fetch(base + '/v1/oauth2/token', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Basic ' + Buffer.from(client + ':' + secret).toString('base64'),
+                'Content-Type': 'application/x-www-form-urlencoded'
+              },
+              body: 'grant_type=client_credentials',
+              redirect: 'error',
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!auth.ok) return fail('Sandbox OAuth HTTP ' + auth.status);
+            const {access_token: token} = await auth.json();
+            if (typeof token !== 'string' || !token) return fail('Sandbox OAuth did not return an access token.');
+            console.log('PASS: Sandbox API authenticated using environment credentials.');
+            const response = await fetch(base + '/v1/billing/subscriptions/' + encodeURIComponent(subscription) + '?fields=last_failed_payment', {
+              method: 'GET',
+              headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'},
+              redirect: 'error',
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) return fail('Sandbox subscription lookup HTTP ' + response.status);
+            const s = await response.json();
+            if (s.id !== subscription) return fail('Existing subscription ID mismatch.');
+            console.log('PASS: Existing subscription found. ID withheld from logs.');
+            const status = ['APPROVAL_PENDING','APPROVED','ACTIVE','SUSPENDED','CANCELLED','EXPIRED'].includes(s.status) ? s.status : 'UNKNOWN';
+            console.log('STATUS: ' + status);
+            const planOK = s.plan_id === 'P-7TW24613MS275510ANMW4TRY' && strQuantity(s.quantity);
+            console.log('Starter plan and quantity match: ' + (planOK ? 'YES' : 'NO'));
+            const billing = s.billing_info || {};
+            const payment = billing.last_payment || {};
+            const amount = payment.amount || {};
+            const paid = amount.currency_code === 'USD' && typeof amount.value === 'string' && /^\d+(?:\.\d{1,2})?$/.test(amount.value) && Math.round(Number(amount.value)*100) === 2900;
+            console.log('Recorded USD 29.00 last payment: ' + (paid ? 'YES' : 'NO'));
+            console.log('Valid payment timestamp: ' + (dateOK(payment.time) ? 'YES' : 'NO'));
+            console.log('Valid next billing timestamp: ' + (dateOK(billing.next_billing_time) ? 'YES' : 'NO'));
+            console.log('Failed payment count: ' + (Number.isSafeInteger(billing.failed_payments_count) && billing.failed_payments_count >= 0 ? billing.failed_payments_count : 'NOT_REPORTED'));
+            const reason = billing.last_failed_payment?.reason_code;
+            console.log('Last failed payment reason: ' + (typeof reason === 'string' && /^[A-Z0-9_]{1,80}$/.test(reason) ? reason : 'NOT_REPORTED'));
+            console.log('Approval URL available from API: ' + (Array.isArray(s.links) && s.links.some(link => link.rel === 'approve' && typeof link.href === 'string') ? 'YES' : 'NO'));
+            if (status === 'ACTIVE' && planOK && paid && dateOK(payment.time) && dateOK(billing.next_billing_time)) {
+              console.log('PAYMENT VERIFIED: Active Starter subscription and recorded initial sandbox payment.');
+            } else {
+              console.log('PAYMENT NOT VERIFIED: do not grant access or create another checkout.');
+            }
+            console.log('READ-ONLY CHECK COMPLETE: no new subscription, payment, deployment, database changes or cancellation.');
+          }
+          function strQuantity(q) { return q === '1' || q === 1 || q === undefined; }
+          check().catch(() => fail('Network or unexpected API response.'));
+          NODE
