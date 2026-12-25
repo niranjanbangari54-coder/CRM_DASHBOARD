@@ -130,6 +130,7 @@ async function main(){
     assert.equal(Date.parse((await state(w,'cancelled_paid',true)).access_until),renewedUntil);
     await admin();await q("update bf_private.paypal_sandbox_checkouts set paid_through=now()-interval '1 second',last_payment_at=now()-interval '30 days' where workspace_id=$1",[w]);
     await state(w,'cancelled_expired',false);
+    await assert.rejects(rpc('bf_start_subscription_trial',[w]),/Trial unavailable/);
     await assert.rejects(save(w,3),/read-only/);
     assert.equal((await q('select revision from public.workspace_data where workspace_id=$1',[w]))[0].revision,3);
     await webhook('PAYMENT.SALE.REFUNDED','refund-after-cancel',sub);
@@ -168,6 +169,16 @@ async function main(){
     await check('capture',a,{workspace_id:one});
     await state(one,'unsupported_payment',false);
     okay('one-time checkout remains evidence-only');
+    const wb=randomUUID();await login(b);await create(wb);
+    await rpc('bf_start_subscription_trial',[wb]);assert.equal((await ent(wb)).can_write,true);
+    await check('checkout',b,{workspace_id:wb,plan:'starter',billing_mode:'monthly'});
+    const sb=[...fake.subs.values()].at(-1);evidence(sb,2900,Date.now(),Date.now()+30*86400000);
+    await webhook('PAYMENT.SALE.COMPLETED','trial-to-paid',sb);
+    await login(b);assert.equal((await ent(wb)).state,'paid');
+    await webhook('PAYMENT.SALE.REVERSED','paid-with-trial-reversed',sb);
+    await login(b);assert.equal((await ent(wb)).state,'review');assert.equal((await ent(wb)).can_write,false);
+    await assert.rejects(save(wb,1),/read-only/);
+    okay('review cannot fall back to a still-valid trial');
   }finally{await db.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

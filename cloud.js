@@ -323,7 +323,8 @@ pages.billing=()=>{
   const result=entry.result;
   return header+note+billingStatusMarkup(result)+sandboxMarkup()+'<div class="grid3">'+result.plans.map(p=>{
     const price=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(p.monthly_price_cents/100);
-    const trialButton=p.code==='starter'&&result.status==='not_started'
+    const trialAllowed=['not_started','pending'].includes(entitlementStates.get(W().id)?.result?.state);
+    const trialButton=p.code==='starter'&&result.status==='not_started'&&trialAllowed
       ?'<button class="btn primary" data-action="startPilotTrial">Start 14-day pilot trial</button>'
       :'<button class="btn small" disabled>Paid billing not connected</button>';
     return '<div class="card priceplan">'+badge(p.code==='starter'&&result.status==='trialing'?'Trial active':'Proposed plan',p.code==='starter'&&result.status==='trialing'?'green':'neutral')+'<h2>'+esc(p.label)+'</h2><div class="big">'+esc(price)+'<span class="muted" style="font-size:12px;font-weight:500"> / month</span></div><ul>'+billingFeatures[p.code].map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+trialButton+sandboxPlanButtons(p)+'</div>';
@@ -420,7 +421,10 @@ async function requestEntitlement(id=W()?.id){
     if(g!==generation||!guarded())return;
     entitlementStates.set(id,{error:true});
   }
-  if(W()?.id===id)applyEntitlementUI();
+  if(W()?.id===id){
+    if(page==='billing'&&previous?.result?.state!==entitlementStates.get(id)?.result?.state&&billingStates.get(id)?.result)render();
+    else applyEntitlementUI();
+  }
 }
 actions.refreshEntitlement=()=>requestEntitlement();
 const originalWorkspaceForm=workspaceForm;

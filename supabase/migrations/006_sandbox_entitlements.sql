@@ -185,6 +185,21 @@ revoke all on function public.bf_create_workspace(uuid,text,text,text,text,jsonb
 grant execute on function public.bf_create_workspace(uuid,text,text,text,text,jsonb) to authenticated;
 
 -- A settled/cancelled/reviewed checkout cannot start a fresh trial as a fallback.
--- The entitlement check already refuses such fallback; this makes trial UI explicit.
+alter function public.bf_start_subscription_trial(uuid) set schema bf_private;
+revoke all on function bf_private.bf_start_subscription_trial(uuid) from public,anon,authenticated,service_role;
+create function public.bf_start_subscription_trial(p_workspace uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+begin
+  if not bf_private.is_owner(p_workspace) then raise exception 'Workspace access denied' using errcode='42501'; end if;
+  perform 1 from public.workspaces where id=p_workspace for update;
+  if exists(select 1 from bf_private.paypal_sandbox_checkouts
+    where workspace_id=p_workspace and status in ('confirmed','cancelled','review')) then
+    raise exception 'Trial unavailable after confirmed, cancelled or reviewed payment' using errcode='42501';
+  end if;
+  return bf_private.bf_start_subscription_trial(p_workspace);
+end;
+$$;
+revoke all on function public.bf_start_subscription_trial(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.bf_start_subscription_trial(uuid) to authenticated;
 notify pgrst,'reload schema';
 commit;
