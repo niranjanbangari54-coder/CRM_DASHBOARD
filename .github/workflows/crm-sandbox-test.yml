@@ -1,4 +1,4 @@
-# Phase 2B isolated billing tests
+# Phase 2B isolated billing tests. No hosted database, payment credentials, or deployment.
 name: BusinessFlow 360 AI Sandbox Tests
 
 on:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   sandbox-test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout CRM code
@@ -34,8 +34,30 @@ jobs:
       - name: Install temporary test database
         run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.4
 
-      - name: Test subscription and security rules
+      - name: Test all four original migrations and subscription security
         run: node tests/subscription-pilot.cjs
 
       - name: Check Docker availability
         run: docker version
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: '3.8.0'
+
+      - name: Initialize disposable local Supabase
+        run: supabase init
+
+      - name: Start isolated Supabase Auth and API
+        run: |
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-local
+          supabase start --network-id crm-ci-local -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Test real local authentication and database API
+        run: node tests/supabase-local.cjs
+
+      - name: Stop disposable Supabase
+        if: always()
+        run: |
+          if command -v supabase >/dev/null 2>&1; then supabase stop --no-backup || true; fi
+          docker network rm crm-ci-local || true

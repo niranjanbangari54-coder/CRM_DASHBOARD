@@ -1,8 +1,9 @@
 const {PGlite}=require('@electric-sql/pglite');
+const {pgcrypto}=require('@electric-sql/pglite/contrib/pgcrypto');
 const fs=require('node:fs'), assert=require('node:assert/strict'), path=require('node:path');
 const migration=name=>fs.readFileSync(path.resolve(__dirname,'../supabase/migrations',name),'utf8');
 (async()=>{
- const db=new PGlite(); 
+ const db=new PGlite({extensions:{pgcrypto}}); 
  await db.exec(`
  create role anon nologin;
  create role authenticated nologin;
@@ -11,32 +12,10 @@ const migration=name=>fs.readFileSync(path.resolve(__dirname,'../supabase/migrat
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  grant usage on schema auth to authenticated, anon;
  grant execute on function auth.uid() to authenticated, anon;
- create table public.profiles(id uuid primary key references auth.users, display_name text, created_at timestamptz default now());
- create table public.workspaces(id uuid primary key default gen_random_uuid(),name text not null,industry text,country text,currency text not null default 'USD',created_by uuid not null references auth.users,created_at timestamptz default now());
- create table public.workspace_members(workspace_id uuid references public.workspaces on delete cascade,user_id uuid references auth.users,role text not null default 'staff',primary key(workspace_id,user_id));
- create table public.workspace_data(workspace_id uuid primary key references public.workspaces on delete cascade,payload jsonb not null default '{}'::jsonb,updated_at timestamptz default now());
- alter table public.profiles enable row level security;
- alter table public.workspaces enable row level security;
- alter table public.workspace_members enable row level security;
- alter table public.workspace_data enable row level security;
- create function public.add_workspace_owner() returns trigger language plpgsql security definer set search_path='' as $$ begin insert into public.workspace_members values(new.id,new.created_by,'owner'); return new; end $$;
- create trigger workspace_owner_trigger after insert on public.workspaces for each row execute function public.add_workspace_owner();
- create function public.prevent_creator_change() returns trigger language plpgsql as $$ begin if new.created_by is distinct from old.created_by then raise exception 'creator'; end if; return new; end $$;
- create trigger workspace_creator_guard before update on public.workspaces for each row execute function public.prevent_creator_change();
- create function public.is_workspace_member(p_workspace uuid) returns boolean language sql stable security definer as $$ select exists(select 1 from public.workspace_members where workspace_id=p_workspace and user_id=auth.uid()) $$;
- create function public.can_edit_workspace(p_workspace uuid) returns boolean language sql stable security definer as $$ select exists(select 1 from public.workspace_members where workspace_id=p_workspace and user_id=auth.uid() and role in ('owner','admin','staff')) $$;
- create policy "Members can read workspaces" on public.workspaces for select to authenticated using (public.is_workspace_member(id));
- create policy "Users can create their own workspaces" on public.workspaces for insert to authenticated with check (created_by=auth.uid());
- create policy "Owners and admins can update workspaces" on public.workspaces for update to authenticated using (public.can_edit_workspace(id));
- create policy "Members can read membership" on public.workspace_members for select to authenticated using (public.is_workspace_member(workspace_id));
- create policy "Members can read business records" on public.workspace_data for select to authenticated using (public.is_workspace_member(workspace_id));
- create policy "Editors can insert business records" on public.workspace_data for insert to authenticated with check (public.can_edit_workspace(workspace_id));
- create policy "Editors can update business records" on public.workspace_data for update to authenticated using (public.can_edit_workspace(workspace_id)) with check (public.can_edit_workspace(workspace_id));
- grant usage on schema public to authenticated;
- grant select,insert,update on public.workspaces,public.workspace_data to authenticated;
- grant select on public.workspace_members to authenticated;
  insert into auth.users values ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');
  `);
+ await db.exec(migration('001_businessflow_foundation.sql'));
+ await db.exec(migration('002_api_permissions.sql'));
  await db.exec(migration('003_cloud_workspace_pilot.sql'));
  const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002',w='00000000-0000-4000-8000-000000000003';
  const payload=Object.fromEntries(['products','customers','sales','expenses','moves','leads','suppliers','purchases','team','campaigns','workflows','tasks','audit'].map(x=>[x,[]]));payload.gateways={};
