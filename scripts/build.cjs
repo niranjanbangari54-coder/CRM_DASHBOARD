@@ -16,7 +16,12 @@ async function main() {
   fs.mkdirSync(out, {recursive:true});
   for (const f of ['index.html','app.js','cloud.js','cloud.css']) fs.copyFileSync(path.join(root,f),path.join(out,f));
   // Only these explicitly public values are copied; no other environment variable is exposed.
-  fs.writeFileSync(path.join(out,'config.js'), 'window.BUSINESSFLOW_CONFIG = ' + JSON.stringify({url:url.replace(/\/$/,''), publishableKey:key}) + ';\n');
+  const normalizedUrl=url.replace(/\/$/,'');
+  const sandboxBilling=process.env.BILLING_SANDBOX_ENABLED==='true' &&
+    process.env.VERCEL_ENV!=='production' && !!normalizedUrl &&
+    normalizedUrl!=='https://mjxteimmzowaqsjhuzoz.supabase.co' &&
+    normalizedUrl===(process.env.BILLING_SANDBOX_SUPABASE_URL||'').trim().replace(/\/$/,'');
+  fs.writeFileSync(path.join(out,'config.js'), 'window.BUSINESSFLOW_CONFIG = ' + JSON.stringify({url:normalizedUrl, publishableKey:key, sandboxBilling}) + ';\n');
   await esbuild.build({
     entryPoints:[path.join(root,'scripts/sdk-entry.js')],
     bundle:true, platform:'browser', format:'iife', target:['es2020'],

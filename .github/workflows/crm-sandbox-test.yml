@@ -56,6 +56,9 @@ jobs:
       - name: Test real local authentication and database API
         run: node tests/supabase-local.cjs
 
+      - name: Test PayPal sandbox backend with fake provider and real local Supabase
+        run: node tests/paypal-sandbox.cjs
+
       - name: Stop disposable Supabase
         if: always()
         run: |

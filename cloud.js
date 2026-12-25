@@ -6,7 +6,9 @@ let accountLoading = false, authBusy = false, pendingSave = false, failedSave = 
 let recoveryMode = /(?:^|[&#?])type=recovery(?:&|$)/.test(location.hash + location.search);
 let generation = 0;
 const versions = new Map(), savedSnapshots = new Map();
-const billingStates = new Map();
+const billingStates = new Map(), sandboxStates = new Map();
+const sandboxPrice = {starter:29900,professional:79900,business:149900};
+const sandboxEnabled=()=>window.BUSINESSFLOW_CONFIG?.sandboxBilling===true;
 let billingViewId = null;
 const lists = ['products','customers','sales','expenses','moves','leads','suppliers','purchases','team','campaigns','workflows','tasks','audit'];
 const appRoot = document.querySelector('.app');
@@ -46,7 +48,7 @@ function resetTransient(){
   document.querySelector('#searchResults').classList.add('hide');
 }
 function clearCloud(){
-  cloudMode=false;signedUser=null;versions.clear();savedSnapshots.clear();billingStates.clear();billingViewId=null;
+  cloudMode=false;signedUser=null;versions.clear();savedSnapshots.clear();billingStates.clear();sandboxStates.clear();billingViewId=null;
   state={active:null,workspaces:[],dark:false};resetTransient();
 }
 function hideApp(){appRoot.hidden=true;appRoot.inert=true;gate.classList.remove('hide')}
@@ -143,7 +145,15 @@ async function loadCloud(){
     const workspaces=(data||[]).map(normalizeWorkspace);
     state={active:workspaces[0]?.id||null,workspaces,dark:false};accountLoading=false;
     if(!workspaces.length){onboardingScreen();return}
-    cloudMode=true;resetTransient();showApp();
+    cloudMode=true;resetTransient();
+    const params=new URLSearchParams(location.search);
+    if(sandboxEnabled()&&['return','cancel'].includes(params.get('paypal_sandbox'))){
+      const returned=workspaces.find(x=>x.id===params.get('workspace'));
+      if(returned){state.active=returned.id;page='billing';}
+      // Never trust PayPal return parameters as proof of purchase.
+      history.replaceState(null,'',location.pathname+location.hash);
+    }
+    showApp();
   }catch(e){
     if(generation===activeGeneration){
       clearCloud();
@@ -236,6 +246,72 @@ function billingStatusMarkup(result) {
   };
   return '<section class="card cardBody" style="margin-bottom:16px"><div class="actions">'+badge(labels[result.status],result.status==='trialing'?'green':'neutral')+'</div><h2 class="sectionTitle" style="margin-top:8px">Starter pilot trial</h2><p class="muted">'+esc(detail[result.status])+'</p></section>';
 }
+function sandboxMarkup(){
+  if(!sandboxEnabled())return '';
+  const entry=sandboxStates.get(W().id),row=entry?.checkout;
+  let body='<p class="muted">Checking isolated sandbox billing…</p>';
+  if(entry?.error)body='<p class="muted">Sandbox unavailable. '+esc(entry.error)+'</p>'+act('Retry status','sandboxStatus');
+  else if(entry&&!entry.loading){
+    if(!row)body='<p class="muted">Choose a monthly or one-time test checkout below.</p>';
+    else{
+      const labels={pending:'Waiting for payment evidence',confirmed:'Test payment confirmed',review:'Requires manual review'};
+      body='<strong>'+esc(labels[row.status]||'Check status')+'</strong><p class="muted">'+esc(row.plan+' · '+row.billing_mode.replace('_',' ')+' · USD '+(row.amount_cents/100).toFixed(2))+'</p>';
+      if(row.status==='pending'){
+        if(row.approval_url)body+=act('Open PayPal sandbox','sandboxOpen');
+        else body+=act('Retry same checkout','sandboxCreate',row.plan+':'+row.billing_mode);
+        body+=row.billing_mode==='one_time'?act('Verify & capture test order','sandboxCapture'):act('Verify subscription payment','sandboxReconcile');
+      }
+      body+=act('Refresh evidence','sandboxReconcile');
+    }
+  }
+  return '<section class="card cardBody" style="margin-bottom:16px"><h2 class="sectionTitle">PayPal sandbox checkout</h2><p class="muted">Test funds only. No paid CRM features are activated. One checkout per test workspace; changes and refunds require review.</p>'+body+'</section>';
+}
+function sandboxPlanButtons(p){
+  const entry=sandboxStates.get(W().id);
+  if(!sandboxEnabled()||!entry||entry.loading||entry.error||entry.checkout)return '';
+  return '<p class="muted">USD '+(sandboxPrice[p.code]/100).toFixed(0)+' one-time (sandbox)</p><div class="actions">'+
+    act('Test monthly','sandboxCreate',p.code+':monthly')+act('Test one-time','sandboxCreate',p.code+':one_time')+'</div>';
+}
+async function sandboxRequest(action='status',planMode){
+  if(!sandboxEnabled()||!cloudMode||!signedUser||page!=='billing'||pendingSave||failedSave)return;
+  const id=W().id,g=generation,prior=sandboxStates.get(id);
+  if(prior?.loading)return;
+  const body={workspace_id:id};
+  if(action==='checkout'){
+    const [plan,mode]=String(planMode).split(':');
+    if(!Object.hasOwn(sandboxPrice,plan)||!['monthly','one_time'].includes(mode))return;
+    if(!confirm('Create a PayPal sandbox '+mode.replace('_',' ')+' test checkout? Use only a sandbox buyer. No real funds are charged.'))return;
+    body.plan=plan;body.billing_mode=mode;
+  }
+  if(action==='capture'&&!confirm('Capture the approved SANDBOX order using test funds?'))return;
+  sandboxStates.set(id,{...prior,loading:true,error:null});render();
+  try{
+    const {data,error}=await accountClient.auth.getSession();
+    if(error||!data?.session?.access_token)throw Error('Sign in again.');
+    const res=await fetch('/api/paypal-sandbox?action='+encodeURIComponent(action),{method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify(body)});
+    const result=await res.json();
+    if(!res.ok||result.sandbox!==true)throw Error(result.error||'Sandbox service unavailable.');
+    if(g!==generation||!cloudMode)return;
+    sandboxStates.set(id,{checkout:result.checkout});
+  }catch(e){
+    if(g!==generation||!cloudMode)return;
+    sandboxStates.set(id,{...prior,loading:false,error:String(e.message||'Try again.')});
+  }
+  if(page==='billing'&&W().id===id)render();
+}
+actions.sandboxStatus=()=>sandboxRequest();
+actions.sandboxCreate=value=>sandboxRequest('checkout',value);
+actions.sandboxCapture=()=>sandboxRequest('capture');
+actions.sandboxReconcile=()=>sandboxRequest('reconcile');
+actions.sandboxOpen=()=>{
+  if(!sandboxEnabled()||!cloudMode||pendingSave||failedSave)return;
+  const row=sandboxStates.get(W().id)?.checkout;
+  try{
+    const target=new URL(row?.approval_url);
+    if(row?.status==='pending'&&target.origin==='https://www.sandbox.paypal.com'&&!target.username&&!target.password)location.assign(target.href);
+  }catch{toast('Sandbox approval link unavailable.','error');}
+};
 pages.billing=()=>{
   if(!cloudMode)return originalBillingPage();
   const entry=billingStates.get(W().id);
@@ -244,12 +320,12 @@ pages.billing=()=>{
   if(!entry||entry.loading)return header+note+'<div class="card cardBody" role="status">Checking subscription status…</div>';
   if(entry.error)return header+note+'<div class="card cardBody" role="status"><strong>Subscription status unavailable.</strong><p class="muted">Refresh status or contact the administrator to confirm the Phase 2 database migration.</p></div>';
   const result=entry.result;
-  return header+note+billingStatusMarkup(result)+'<div class="grid3">'+result.plans.map(p=>{
+  return header+note+billingStatusMarkup(result)+sandboxMarkup()+'<div class="grid3">'+result.plans.map(p=>{
     const price=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(p.monthly_price_cents/100);
     const trialButton=p.code==='starter'&&result.status==='not_started'
       ?'<button class="btn primary" data-action="startPilotTrial">Start 14-day pilot trial</button>'
       :'<button class="btn small" disabled>Paid billing not connected</button>';
-    return '<div class="card priceplan">'+badge(p.code==='starter'&&result.status==='trialing'?'Trial active':'Proposed plan',p.code==='starter'&&result.status==='trialing'?'green':'neutral')+'<h2>'+esc(p.label)+'</h2><div class="big">'+esc(price)+'<span class="muted" style="font-size:12px;font-weight:500"> / month</span></div><ul>'+billingFeatures[p.code].map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+trialButton+'</div>';
+    return '<div class="card priceplan">'+badge(p.code==='starter'&&result.status==='trialing'?'Trial active':'Proposed plan',p.code==='starter'&&result.status==='trialing'?'green':'neutral')+'<h2>'+esc(p.label)+'</h2><div class="big">'+esc(price)+'<span class="muted" style="font-size:12px;font-weight:500"> / month</span></div><ul>'+billingFeatures[p.code].map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+trialButton+sandboxPlanButtons(p)+'</div>';
   }).join('')+'</div><div class="card cardBody" style="margin-top:16px"><h2 class="sectionTitle">White label — starting at $999 setup</h2><p class="muted">Proposed custom branding and integration package. No checkout enabled.</p></div>';
 };
 function validBillingResponse(data) {
@@ -294,6 +370,7 @@ render=function(){
   if(nextBillingView!==billingViewId){
     billingViewId=nextBillingView;
     if(nextBillingView&&!billingStates.get(nextBillingView)?.loading)requestBilling();
+    if(nextBillingView&&sandboxEnabled()&&!sandboxStates.get(nextBillingView)?.loading)sandboxRequest();
   }
 };
 window.addEventListener('beforeunload',e=>{if(pendingSave||failedSave){e.preventDefault();e.returnValue=''}});
