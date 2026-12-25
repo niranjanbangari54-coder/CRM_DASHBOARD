@@ -1,0 +1,40 @@
+name: BusinessFlow 360 AI Sandbox Tests
+
+on:
+  push:
+    branches:
+      - phase-2b-billing-test
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout CRM code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test CRM build
+        run: npm test
+
+      - name: Install temporary test database
+        run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.4
+
+      - name: Test subscription and security rules
+        run: node tests/subscription-pilot.cjs
+
+      - name: Check Docker availability
+        run: docker version
