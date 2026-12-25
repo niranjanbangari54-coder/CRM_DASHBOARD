@@ -1,0 +1,96 @@
+# Read-only PayPal sandbox plan verification; no checkout or deployment.
+name: Verify PayPal Sandbox Plans
+on:
+  push:
+    branches: [phase-2b-billing-test]
+    paths: ['.github/workflows/verify-paypal-sandbox.yml']
+permissions: {}
+jobs:
+  verify-plans:
+    if: github.ref == 'refs/heads/phase-2b-billing-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: paypal-sandbox
+    steps:
+      - name: Verify actual sandbox credentials and plan terms
+        env:
+          PAYPAL_SANDBOX_CLIENT_ID: ${{ secrets.PAYPAL_SANDBOX_CLIENT_ID }}
+          PAYPAL_SANDBOX_CLIENT_SECRET: ${{ secrets.PAYPAL_SANDBOX_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          node <<'NODE'
+          const base = 'https://api-m.sandbox.paypal.com';
+          const plans = [
+            ['Starter', 'P-7TW24613MS275510ANMW4TRY', 2900],
+            ['Professional', 'P-7YS88123AW666615UNMW4VPQ', 7900],
+            ['Business', 'P-7G756937NK501443ENMW4WMI', 14900]
+          ];
+          const id = process.env.PAYPAL_SANDBOX_CLIENT_ID;
+          const secret = process.env.PAYPAL_SANDBOX_CLIENT_SECRET;
+          const money = (v, cents) => v?.currency_code === 'USD' &&
+            typeof v.value === 'string' && /^\d+(?:\.\d{1,2})?$/.test(v.value) &&
+            Math.round(Number(v.value)*100) === cents;
+          async function run() {
+            if (!id || !secret) {
+              console.error('FAIL: One or both sandbox environment secrets are missing.');
+              process.exitCode = 1; return;
+            }
+            const auth = await fetch(base + '/v1/oauth2/token', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Basic ' + Buffer.from(id + ':' + secret).toString('base64'),
+                'Content-Type': 'application/x-www-form-urlencoded'
+              },
+              body: 'grant_type=client_credentials',
+              redirect: 'error',
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!auth.ok) {
+              console.error('FAIL: PayPal sandbox authentication HTTP ' + auth.status);
+              process.exitCode = 1; return;
+            }
+            const {access_token: token} = await auth.json();
+            if (typeof token !== 'string' || !token) {
+              console.error('FAIL: PayPal sandbox returned no access token.');
+              process.exitCode = 1; return;
+            }
+            console.log('PASS: PayPal sandbox API authentication.');
+            let failures = 0;
+            for (const [name, planId, cents] of plans) {
+              const response = await fetch(base + '/v1/billing/plans/' + planId, {
+                method: 'GET', headers: {Authorization: 'Bearer ' + token},
+                redirect: 'error', signal: AbortSignal.timeout(20000)
+              });
+              if (!response.ok) {
+                console.error('FAIL: ' + name + ' plan HTTP ' + response.status);
+                failures++; continue;
+              }
+              const plan = await response.json();
+              const cycles = plan?.billing_cycles, cycle = cycles?.[0];
+              const setup = plan?.payment_preferences?.setup_fee;
+              const checks = [
+                ['plan ID', plan?.id === planId],
+                ['active status', plan?.status === 'ACTIVE'],
+                ['product ID', plan?.product_id === 'BUSINESSFLOW360AI'],
+                ['single regular billing cycle', Array.isArray(cycles) && cycles.length === 1 && cycle?.tenure_type === 'REGULAR'],
+                ['unlimited cycles', cycle?.total_cycles === 0],
+                ['monthly interval', cycle?.frequency?.interval_unit === 'MONTH' && cycle?.frequency?.interval_count === 1],
+                ['expected USD fixed price', money(cycle?.pricing_scheme?.fixed_price,cents) && !cycle?.pricing_scheme?.tiers?.length],
+                ['no setup fee', !setup || money(setup,0)],
+                ['no tax', !plan?.taxes || Number(plan.taxes.percentage) === 0]
+              ];
+              const mismatches = checks.filter(([,ok])=>!ok).map(([label])=>label);
+              if (mismatches.length) {
+                console.error('FAIL: ' + name + ' plan: ' + mismatches.join(', '));
+                failures++; continue;
+              }
+              console.log('PASS: ' + name + ' — USD ' + (cents/100).toFixed(2) + '/month, ACTIVE, unlimited regular cycles, no setup fee or tax.');
+            }
+            if (failures) {process.exitCode = 1; return;}
+            console.log('PASS: All three monthly plans verified from the actual PayPal sandbox. No checkout, order, subscription or payment was created.');
+          }
+          run().catch(() => {
+            console.error('FAIL: Sandbox verification could not complete (network or unexpected API response).');
+            process.exitCode = 1;
+          });
+          NODE
