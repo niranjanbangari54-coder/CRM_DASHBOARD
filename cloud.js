@@ -6,6 +6,8 @@ let accountLoading = false, authBusy = false, pendingSave = false, failedSave = 
 let recoveryMode = /(?:^|[&#?])type=recovery(?:&|$)/.test(location.hash + location.search);
 let generation = 0;
 const versions = new Map(), savedSnapshots = new Map();
+const billingStates = new Map();
+let billingViewId = null;
 const lists = ['products','customers','sales','expenses','moves','leads','suppliers','purchases','team','campaigns','workflows','tasks','audit'];
 const appRoot = document.querySelector('.app');
 const gate = document.querySelector('#accountGate');
@@ -44,7 +46,7 @@ function resetTransient(){
   document.querySelector('#searchResults').classList.add('hide');
 }
 function clearCloud(){
-  cloudMode=false;signedUser=null;versions.clear();savedSnapshots.clear();
+  cloudMode=false;signedUser=null;versions.clear();savedSnapshots.clear();billingStates.clear();billingViewId=null;
   state={active:null,workspaces:[],dark:false};resetTransient();
 }
 function hideApp(){appRoot.hidden=true;appRoot.inert=true;gate.classList.remove('hide')}
@@ -213,6 +215,73 @@ accountButton.addEventListener('click',async ()=>{
   if(cloudMode){ if(confirm('Sign out of BusinessFlow 360 AI?'))await signOut() }
   else authScreen('login');
 });
+
+// Phase 2A: server-recorded Starter pilot trial; no paid access or checkout.
+const originalBillingPage = pages.billing;
+const billingFeatures = {
+  starter:['One location (proposed)','Two team members (planned)','Products, CRM and POS','Basic inventory and reports'],
+  professional:['Up to ten team members (planned)','Advanced CRM (planned)','AI assistant and integrations (planned)','Marketing automation (planned)'],
+  business:['Multiple branches (planned)','Advanced AI and knowledge base (planned)','API and advanced inventory (planned)','Priority support (proposed)']
+};
+const validBillingStates = ['not_started','trialing','expired','used_elsewhere'];
+function billingStatusMarkup(result) {
+  const labels={not_started:'No trial started',trialing:'Trial active',expired:'Trial expired',used_elsewhere:'Trial used on another workspace'};
+  const expiry=result.expires_at?new Date(result.expires_at).toLocaleString():'';
+  const days=result.status==='trialing'?Math.max(0,Math.ceil((Date.parse(result.expires_at)-Date.parse(result.server_now))/86400000)):0;
+  const detail={
+    not_started:'Start a 14-day Starter pilot trial for this workspace. No payment details required.',
+    trialing:days+' day'+(days===1?'':'s')+' remaining when last checked. Ends '+expiry+'.',
+    expired:'Your trial ended '+expiry+'. Pilot records remain available.',
+    used_elsewhere:'This account has already used its one pilot trial.'
+  };
+  return '<section class="card cardBody" style="margin-bottom:16px"><div class="actions">'+badge(labels[result.status],result.status==='trialing'?'green':'neutral')+'</div><h2 class="sectionTitle" style="margin-top:8px">Starter pilot trial</h2><p class="muted">'+esc(detail[result.status])+'</p></section>';
+}
+pages.billing=()=>{
+  if(!cloudMode)return originalBillingPage();
+  const entry=billingStates.get(W().id);
+  const header=head('Subscription plans','USD monthly pricing · Test pilot. No real payments or automatic renewal.',act('Refresh status','refreshBilling'));
+  const note='<div class="panelnote" style="margin-bottom:16px">Trial tracking only. Paid features, team limits, automatic renewals and expiry-based restrictions are not active. Your existing pilot records stay accessible.</div>';
+  if(!entry||entry.loading)return header+note+'<div class="card cardBody" role="status">Checking subscription status…</div>';
+  if(entry.error)return header+note+'<div class="card cardBody" role="status"><strong>Subscription status unavailable.</strong><p class="muted">Refresh status or contact the administrator to confirm the Phase 2 database migration.</p></div>';
+  const result=entry.result;
+  return header+note+billingStatusMarkup(result)+'<div class="grid3">'+result.plans.map(p=>{
+    const price=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(p.monthly_price_cents/100);
+    const trialButton=p.code==='starter'&&result.status==='not_started'
+      ?'<button class="btn primary" data-action="startPilotTrial">Start 14-day pilot trial</button>'
+      :'<button class="btn small" disabled>Paid billing not connected</button>';
+    return '<div class="card priceplan">'+badge(p.code==='starter'&&result.status==='trialing'?'Trial active':'Proposed plan',p.code==='starter'&&result.status==='trialing'?'green':'neutral')+'<h2>'+esc(p.label)+'</h2><div class="big">'+esc(price)+'<span class="muted" style="font-size:12px;font-weight:500"> / month</span></div><ul>'+billingFeatures[p.code].map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+trialButton+'</div>';
+  }).join('')+'</div><div class="card cardBody" style="margin-top:16px"><h2 class="sectionTitle">White label — starting at $999 setup</h2><p class="muted">Proposed custom branding and integration package. No checkout enabled.</p></div>';
+};
+function validBillingResponse(data) {
+  if(!data||data.mode!=='pilot'||!validBillingStates.includes(data.status)||!Array.isArray(data.plans)||data.plans.length!==3||!Number.isFinite(Date.parse(data.server_now)))return false;
+  if(new Set(data.plans.map(p=>p.code)).size!==3||!data.plans.every(p=>Object.hasOwn(billingFeatures,p.code)&&typeof p.label==='string'&&p.currency==='USD'&&Number.isInteger(p.monthly_price_cents)&&p.monthly_price_cents>0))return false;
+  if(['trialing','expired'].includes(data.status)&&(!Number.isFinite(Date.parse(data.started_at))||!Number.isFinite(Date.parse(data.expires_at))))return false;
+  return true;
+}
+async function requestBilling(start=false){
+  if(!cloudMode||!signedUser||pendingSave||failedSave||page!=='billing')return;
+  const workspaceId=W().id, g=generation;
+  const prior=billingStates.get(workspaceId);
+  if(prior?.loading)return;
+  if(start&&prior?.result?.status!=='not_started')return;
+  if(start&&!confirm('Start the one 14-day Starter pilot trial for this business? There are no charges.'))return;
+  billingStates.set(workspaceId,{loading:true});
+  render();
+  try{
+    const {data,error}=await accountClient.rpc(start?'bf_start_subscription_trial':'bf_subscription_status',{p_workspace:workspaceId});
+    if(g!==generation||!cloudMode)return;
+    if(error||!validBillingResponse(data))throw Error('Subscription status unavailable');
+    billingStates.set(workspaceId,{result:data});
+    if(page==='billing'&&W().id===workspaceId){render();if(start&&data.status==='trialing')toast('Pilot trial confirmed by database');}
+  }catch{
+    if(g!==generation||!cloudMode)return;
+    billingStates.set(workspaceId,{error:true});
+    if(page==='billing'&&W().id===workspaceId){render();if(start)toast('Trial not confirmed. Refresh status before retrying.','error');}
+  }
+}
+actions.refreshBilling=()=>requestBilling();
+actions.startPilotTrial=()=>requestBilling(true);
+
 actions.reloadCloud=()=>{if(cloudMode&&!pendingSave&&!failedSave)loadCloud()};
 const renderOriginal=render;
 render=function(){
@@ -221,6 +290,11 @@ render=function(){
   accountButton.textContent=cloudMode?'Sign out':'Sign in';
   document.querySelector('#ownerLabel').textContent=cloudMode?'Business owner':'Demo owner';
   document.querySelector('#roleLabel').textContent=cloudMode?'Signed in · pilot':'Local demo';
+  const nextBillingView=cloudMode&&page==='billing'?W().id:null;
+  if(nextBillingView!==billingViewId){
+    billingViewId=nextBillingView;
+    if(nextBillingView&&!billingStates.get(nextBillingView)?.loading)requestBilling();
+  }
 };
 window.addEventListener('beforeunload',e=>{if(pendingSave||failedSave){e.preventDefault();e.returnValue=''}});
 async function boot(){
