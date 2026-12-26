@@ -1,5 +1,5 @@
 # INERT TEMPLATE until explicitly copied to .github/workflows/phase-2e-real-sandbox.yml
-# The workflow is introduced once, only after the temporary environment is ready.
+# Recovery template. Activate only after explicit permission; original run #1 stopped in preflight.
 name: Phase 2E One-Time Real Sandbox Integration
 on:
   push:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   one-shot:
-    if: github.ref == 'refs/heads/phase-2e-integration-test' && github.run_number == 1 && github.run_attempt == 1 && github.event.head_commit.message == 'Execute approved Phase 2E sandbox test once'
+    if: github.ref == 'refs/heads/phase-2e-integration-test' && github.run_number == 2 && github.run_attempt == 1 && github.event.head_commit.message == 'Execute approved Phase 2E preflight recovery once'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: paypal-phase2e-temporary
@@ -43,7 +43,10 @@ jobs:
         shell: bash
         run: |
           test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
+          test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
           test ! -e supabase/config.toml
+          if docker network inspect crm-ci-phase2e >/dev/null 2>&1; then exit 1; fi
+          touch "$RUNNER_TEMP/phase2e-test-stack-owned"
           supabase init
           docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase2e
           supabase start --network-id crm-ci-phase2e -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase2e-db-start.txt" 2>&1
@@ -60,11 +63,4 @@ jobs:
       - name: Destroy disposable database and verify cleanup
         if: always()
         shell: bash
-        run: |
-          if test -e supabase/config.toml; then
-            supabase stop --no-backup > "$RUNNER_TEMP/phase2e-db-stop.txt" 2>&1
-          fi
-          if docker network inspect crm-ci-phase2e >/dev/null 2>&1; then docker network rm crm-ci-phase2e; fi
-          test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
-          rm -f "$RUNNER_TEMP/phase2e-db-start.txt" "$RUNNER_TEMP/phase2e-db-stop.txt" "$RUNNER_TEMP/phase2e-one-attempt.json"
-          echo "PASS: disposable test database and network removed"
+        run: bash scripts/phase2e-cleanup.sh
