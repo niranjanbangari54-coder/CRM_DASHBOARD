@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   inspect-only:
-    if: github.ref == 'refs/heads/phase-2e-integration-test' && github.run_number == 1 && github.run_attempt == 1 && github.event.head_commit.message == 'Diagnose Phase 2E sandbox plan read only'
+    if: github.ref == 'refs/heads/phase-2e-integration-test' && github.run_number == 2 && github.run_attempt == 1 && github.event.head_commit.message == 'Verify updated Phase 2E sandbox credentials read only'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: paypal-phase2e-temporary

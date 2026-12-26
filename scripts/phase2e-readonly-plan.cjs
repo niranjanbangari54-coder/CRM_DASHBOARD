@@ -42,7 +42,7 @@ async function diagnostic({client,secret,fetcher=globalThis.fetch,log=console.lo
 }
 function guard(env){
   const ref='refs/heads/phase-2e-integration-test',repo='niranjanbangari54-coder/CRM_DASHBOARD';
-  if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!==ref||env.GITHUB_WORKFLOW_REF!==repo+'/.github/workflows/phase-2e-readonly-plan.yml@'+ref||env.GITHUB_RUN_NUMBER!=='1'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_EVENT_NAME!=='push'||env.VERCEL||env.VERCEL_ENV)throw Error('Read-only diagnostic scope rejected');
+  if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!==ref||env.GITHUB_WORKFLOW_REF!==repo+'/.github/workflows/phase-2e-readonly-plan.yml@'+ref||env.GITHUB_RUN_NUMBER!=='2'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_EVENT_NAME!=='push'||env.VERCEL||env.VERCEL_ENV)throw Error('Read-only diagnostic scope rejected');
 }
 module.exports={checks,diagnostic,guard};
 if(require.main===module)(async()=>{
