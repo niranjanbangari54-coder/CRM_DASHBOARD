@@ -1,13 +1,13 @@
 # Credential-free, no production, no PayPal requests or deployment.
-name: Phase 3A isolated functional checks
+name: Phase 3B isolated acceptance rehearsal
 on:
   push:
-    branches: [phase-3a-functional-test]
+    branches: [phase-3b-uat-test]
 permissions:
   contents: read
 jobs:
   regression:
-    if: github.ref == 'refs/heads/phase-3a-functional-test'
+    if: github.ref == 'refs/heads/phase-3b-uat-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -52,11 +52,11 @@ jobs:
           test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
           test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
           test ! -e supabase/config.toml
-          if docker network inspect crm-ci-phase3a >/dev/null 2>&1; then exit 1; fi
-          touch "$RUNNER_TEMP/phase3a-test-stack-owned"
+          if docker network inspect crm-ci-phase3b >/dev/null 2>&1; then exit 1; fi
+          touch "$RUNNER_TEMP/phase3b-test-stack-owned"
           supabase init
-          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase3a
-          supabase start --network-id crm-ci-phase3a -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase3a-db-start.txt" 2>&1
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase3b
+          supabase start --network-id crm-ci-phase3b -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase3b-db-start.txt" 2>&1
           db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_')"
           test "$(printf '%s\n' "$db" | wc -l)" -eq 1
           echo "PHASE2E_DB_CONTAINER=$db" >> "$GITHUB_ENV"
@@ -70,9 +70,9 @@ jobs:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - name: Destroy only disposable local stack
         if: always()
-        run: bash scripts/phase2e-cleanup.sh
+        run: bash scripts/phase3b-cleanup.sh
   dependencies:
-    if: github.ref == 'refs/heads/phase-3a-functional-test'
+    if: github.ref == 'refs/heads/phase-3b-uat-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -85,3 +85,26 @@ jobs:
       - run: npm ci
       - name: Audit locked application dependencies (fail on high or critical)
         run: npm audit --audit-level=high
+  acceptance:
+    if: github.ref == 'refs/heads/phase-3b-uat-test'
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Fictional business acceptance scenarios
+        run: node tests/phase3b-uat.cjs
+        env:
+          UAT_BROWSER: ${{ matrix.browser }}
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
