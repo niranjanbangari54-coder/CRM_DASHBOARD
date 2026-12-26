@@ -12,7 +12,7 @@ test('local build exposes only anonymous configuration, never billing credential
   assert.deepEqual(fs.readdirSync('dist').sort(),['app.js','cloud.css','cloud.js','config.js','index.html','supabase-sdk.js']);
 });
 test('all hosted deployments and database endpoints rejected',()=>{
-  for(const env of [{...local,VERCEL_ENV:'production'},{...local,VERCEL_ENV:'preview'},{...local,VERCEL:'1'},
+  for(const env of [{...local,VERCEL_ENV:'production'},{...local,VERCEL_ENV:'preview'},{...local,VERCEL:'1'},{...local,VERCEL:''},{...local,NETLIFY:'true'},{...local,CF_PAGES:'1'},{...local,RENDER:'true'},{...local,RAILWAY_ENVIRONMENT:'preview'},
     {...local,SUPABASE_URL:'https://mjxteimmzowaqsjhuzoz.supabase.co'},{...local,SUPABASE_URL:'https://any.supabase.co'},
     {...local,SUPABASE_PUBLISHABLE_KEY:'sb_secret_DO_NOT_USE'}]){
     const r=run(env);assert.notEqual(r.status,0);assert.doesNotMatch(r.stderr,/sb_secret_DO_NOT_USE/);

@@ -6,7 +6,7 @@ async function main() {
   const root = path.resolve(__dirname, '..');
   const out = path.join(root, 'dist');
   // This branch is deliberately not deployable. Fail before producing assets.
-  if(process.env.VERCEL||process.env.VERCEL_ENV)throw Error('Phase 2D is local sandbox testing only; hosted builds are disabled.');
+  if(['VERCEL','VERCEL_ENV','VERCEL_TARGET_ENV','NETLIFY','CF_PAGES','RENDER','RAILWAY_ENVIRONMENT','HEROKU_APP_NAME'].some(k=>Object.hasOwn(process.env,k)))throw Error('Phase 2F is isolated testing only; hosted builds are disabled.');
   const url = (process.env.SUPABASE_URL || '').trim().replace(/\/$/,'');
   const key = (process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
   const local=['http://127.0.0.1:54321','http://localhost:54321'].includes(url);
@@ -20,6 +20,6 @@ async function main() {
   // No checkout UI in this phase. The mock provider is available only via injected tests.
   fs.writeFileSync(path.join(out,'config.js'),'window.BUSINESSFLOW_CONFIG = '+JSON.stringify({url,publishableKey:key,sandboxBilling:false,sandboxEntitlements:local})+';\n');
   await esbuild.build({entryPoints:[path.join(root,'scripts/sdk-entry.js')],bundle:true,platform:'browser',format:'iife',target:['es2020'],outfile:path.join(out,'supabase-sdk.js'),minify:true,legalComments:'eof'});
-  console.log('Phase 2D local build ready in dist/');
+  console.log('Phase 2F local build ready in dist/');
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1});

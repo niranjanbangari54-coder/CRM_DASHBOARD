@@ -13,7 +13,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const plain=(res,status,value)=>{res.writeHead(status,{'Content-Type':'text/plain','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(value);};
 const payload=()=>({...Object.fromEntries(['products','customers','sales','expenses','moves','leads','suppliers','purchases','team','campaigns','workflows','tasks','audit'].map(x=>[x,[]])),gateways:{}});
 async function createSession({state,receipt,client,secret,transport,log=console.log}){
-  if(process.env.VERCEL||process.env.VERCEL_ENV||state.API_URL!==DB)throw Error('Local disposable database required');
+  if(process.env.VERCEL||process.env.VERCEL_ENV||state.API_URL!==DB||client!=='FAKE-CLIENT'||secret!=='FAKE-SECRET'||typeof transport!=='function'||transport===globalThis.fetch)throw Error('Phase 2F requires disposable local database and fake provider fixtures');
   const service=state.SERVICE_ROLE_KEY||state.SECRET_KEY,anon=state.ANON_KEY||state.PUBLISHABLE_KEY;
   assert.ok(service&&anon&&client&&secret);
   const admin=createClient(DB,service,options);

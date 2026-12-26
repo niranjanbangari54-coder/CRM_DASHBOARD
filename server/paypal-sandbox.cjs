@@ -10,6 +10,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PPID=/^[A-Za-z0-9_-]{1,128}$/;
 const LIVE_DB='mjxteimmzowaqsjhuzoz.supabase.co';
 const MAX_BODY=65536;
+const CERT=/^https:\/\/api(?:-m)?\.sandbox\.paypal\.com\/v1\/notifications\/certs\/[A-Za-z0-9_-]{1,128}$/;
 class Failure extends Error { constructor(status,message){super(message);this.status=status;} }
 const fail=(status,message)=>{throw new Failure(status,message);};
 const isId=id=>typeof id==='string'&&PPID.test(id);
@@ -119,14 +120,16 @@ function publicRow(row){
     approval_url:row.status==='pending'&&row.approval_url?approval({links:[{rel:'approve',href:row.approval_url}]}):null};
 }
 async function readBody(request){
-  if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))fail(415,'JSON required.');
+  if(!/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(request.headers.get('content-type')||''))fail(415,'JSON required.');
+  const declared=request.headers.get('content-length');
+  if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>MAX_BODY))fail(413,'Request too large.');
   const reader=request.body?.getReader();
   if(!reader)fail(400,'Request body required.');
   let size=0;const parts=[];
   try{
     for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;
       if(size>MAX_BODY){await reader.cancel();fail(413,'Request too large.');}parts.push(Buffer.from(value));}
-    const data=JSON.parse(Buffer.concat(parts).toString('utf8'));
+    const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
     if(!data||typeof data!=='object'||Array.isArray(data))fail(400,'JSON object required.');
     return data;
   }catch(e){if(e instanceof Failure)throw e;fail(400,'Invalid JSON.');}
@@ -154,8 +157,8 @@ function createHandler({env=process.env,fetcher=globalThis.fetch,clientFactory=c
     return data;
   }
   async function user(request){
-    const token=request.headers.get('authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];
-    if(!token)fail(401,'Sign-in required.');
+    const token=request.headers.get('authorization')?.match(/^Bearer ([^\s,]+)$/i)?.[1];
+    if(!token||token.length>8192)fail(401,'Sign-in required.');
     const {data,error}=await db.auth.getUser(token);
     if(error||!UUID.test(data?.user?.id||''))fail(401,'Sign-in required.');
     return data.user.id;
@@ -195,10 +198,11 @@ function createHandler({env=process.env,fetcher=globalThis.fetch,clientFactory=c
     return record(row,evidence,event);
   }
   async function webhooks(request,event){
-    if(!isId(event.id)||typeof event.event_type!=='string'||!event.resource||typeof event.resource!=='object')fail(400,'Invalid webhook.');
+    if(!isId(event.id)||typeof event.event_type!=='string'||!event.resource||typeof event.resource!=='object'||Array.isArray(event.resource))fail(400,'Invalid webhook.');
     const names={'auth_algo':'paypal-auth-algo','cert_url':'paypal-cert-url','transmission_id':'paypal-transmission-id','transmission_sig':'paypal-transmission-sig','transmission_time':'paypal-transmission-time'};
     const headers=Object.fromEntries(Object.entries(names).map(([k,v])=>[k,request.headers.get(v)]));
     if(Object.values(headers).some(v=>!v||v.length>4096))fail(400,'Missing webhook verification headers.');
+    if(headers.auth_algo!=='SHA256withRSA'||!CERT.test(headers.cert_url)||!isId(headers.transmission_id)||!Number.isFinite(Date.parse(headers.transmission_time)))fail(400,'Invalid webhook verification headers.');
     const verdict=await pp('/v1/notifications/verify-webhook-signature',{method:'POST',body:{...headers,webhook_id:c.webhook,webhook_event:event}});
     if(verdict.verification_status!=='SUCCESS')fail(403,'Webhook signature rejected.');
     const type=event.event_type,r=event.resource;
@@ -228,7 +232,9 @@ function createHandler({env=process.env,fetcher=globalThis.fetch,clientFactory=c
   return async function handler(request){
     try{
       if(request.method!=='POST')return reply(405,{error:'Use POST.'});
-      const action=new URL(request.url).searchParams.get('action');
+      const search=new URL(request.url).searchParams;
+      if(search.size!==1||search.getAll('action').length!==1)fail(400,'Invalid action.');
+      const action=search.get('action');
       if(action==='webhook')return await webhooks(request,await readBody(request));
       const origin=request.headers.get('origin');
       if(origin&&origin!==c.origin)fail(403,'Origin rejected.');

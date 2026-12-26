@@ -1,0 +1,83 @@
+# Credential-free, no production, no PayPal requests or deployment.
+name: Phase 2F isolated readiness checks
+on:
+  push:
+    branches: [phase-2f-readiness-test]
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/phase-2f-readiness-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Test build, disabled billing and hostile requests
+        run: node --test tests/build.test.cjs tests/phase2f-http.test.cjs tests/phase2e-provider.test.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - name: Install pinned test-only packages
+        run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.4 playwright@1.62.1
+      - name: SQL subscription, entitlement, validation and restore regression
+        run: |
+          node tests/subscription-pilot.cjs
+          node tests/entitlements-local.cjs
+          node tests/phase2f-database.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - run: npx playwright install --with-deps chromium
+      - name: Browser XSS, CSV export and mocked UI entitlements
+        run: |
+          node tests/phase2f-browser.cjs
+          SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_PUBLISHABLE_KEY=sb_publishable_TEST_ONLY npm run build
+          node tests/browser-entitlements.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: '3.8.0'
+      - name: Start disposable stack on loopback network
+        run: |
+          test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
+          test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
+          test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
+          test ! -e supabase/config.toml
+          if docker network inspect crm-ci-phase2f >/dev/null 2>&1; then exit 1; fi
+          touch "$RUNNER_TEMP/phase2f-test-stack-owned"
+          supabase init
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase2f
+          supabase start --network-id crm-ci-phase2f -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase2f-db-start.txt" 2>&1
+          db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_')"
+          test "$(printf '%s\n' "$db" | wc -l)" -eq 1
+          echo "PHASE2E_DB_CONTAINER=$db" >> "$GITHUB_ENV"
+      - name: Local Auth and CRM security
+        run: node tests/supabase-local.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - name: Real local browser and database integration with simulated provider
+        run: node tests/phase2e-ci.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - name: Destroy only disposable local stack
+        if: always()
+        run: bash scripts/phase2e-cleanup.sh
+  dependencies:
+    if: github.ref == 'refs/heads/phase-2f-readiness-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Audit locked application dependencies (fail on high or critical)
+        run: npm audit --audit-level=high

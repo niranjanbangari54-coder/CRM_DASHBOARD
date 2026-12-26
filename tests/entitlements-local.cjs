@@ -32,7 +32,7 @@ async function main(){
     await q('insert into auth.users values($1),($2)',[a,b]);
     const dir=path.resolve(__dirname,'../supabase/migrations');
     for(const f of fs.readdirSync(dir).sort())await db.exec(fs.readFileSync(path.join(dir,f),'utf8'));
-    okay('all six migrations applied in memory');
+    okay('all migrations applied in memory');
     const fake=fakePayPal();
     // Mimic service-role PostgREST RPC with actual SQL execution as service_role.
     // Auth identity is fixture-only; no tokens or network used.

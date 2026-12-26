@@ -7,7 +7,7 @@ const {execFileSync}=require('node:child_process');
 const {createClient}=require('@supabase/supabase-js');
 const {createHandler,PLANS,config}=require('../server/paypal-sandbox.cjs');
 const ORIGIN='http://localhost:3000', merchant='TESTMERCHANT';
-const validHeaders={'paypal-auth-algo':'SHA256withRSA','paypal-cert-url':'https://api-m.sandbox.paypal.com/testcert','paypal-transmission-id':'test','paypal-transmission-sig':'valid-test','paypal-transmission-time':new Date().toISOString()};
+const validHeaders={'paypal-auth-algo':'SHA256withRSA','paypal-cert-url':'https://api-m.sandbox.paypal.com/v1/notifications/certs/TEST-CERT','paypal-transmission-id':'test','paypal-transmission-sig':'valid-test','paypal-transmission-time':new Date().toISOString()};
 const ppResponse=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
 function fakePayPal(){
   const orders=new Map(),subs=new Map(),requests=new Map(),captures=new Map();

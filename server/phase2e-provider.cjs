@@ -1,5 +1,5 @@
 'use strict';
-// The only real-provider adapter for Phase 2E. Never imported by deployed routes.
+// Phase 2F: guarded in-process fixture adapter. No default network transport.
 const fs=require('node:fs');
 const {PLANS}=require('./paypal-sandbox.cjs');
 const BASE='https://api-m.sandbox.paypal.com';
@@ -21,7 +21,8 @@ function createReceipt(filename){
   persist();
   return {get:()=>({...state}),set(patch){state={...state,...patch};persist();},close(){fs.closeSync(fd);}};
 }
-function providerAdapter({receipt,transport=globalThis.fetch}){
+function providerAdapter({receipt,transport}){
+  if(typeof transport!=='function'||transport===globalThis.fetch)throw Error('Explicit fake transport required in Phase 2F');
   let inflight=false;
   return async function guardedFetch(uri,opts={}){
     const u=new URL(uri),method=opts.method||'GET',s=receipt.get();
