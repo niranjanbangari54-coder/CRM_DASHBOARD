@@ -1,15 +1,15 @@
 # Credential-free, no production, no PayPal requests or deployment.
-name: Phase 3B isolated acceptance rehearsal
+name: Phase 3C isolated performance and recovery
 on:
   push:
-    branches: [phase-3b-uat-test]
+    branches: [phase-3c-performance-test]
 permissions:
   contents: read
 jobs:
   regression:
-    if: github.ref == 'refs/heads/phase-3b-uat-test'
+    if: github.ref == 'refs/heads/phase-3c-performance-test'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -29,6 +29,10 @@ jobs:
           node tests/subscription-pilot.cjs
           node tests/entitlements-local.cjs
           node tests/phase2f-database.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - name: Large disposable database backup and independent restore
+        run: node tests/phase3c-restore.cjs
         env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - run: npx playwright install --with-deps chromium
@@ -52,11 +56,11 @@ jobs:
           test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
           test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
           test ! -e supabase/config.toml
-          if docker network inspect crm-ci-phase3b >/dev/null 2>&1; then exit 1; fi
-          touch "$RUNNER_TEMP/phase3b-test-stack-owned"
+          if docker network inspect crm-ci-phase3c >/dev/null 2>&1; then exit 1; fi
+          touch "$RUNNER_TEMP/phase3c-test-stack-owned"
           supabase init
-          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase3b
-          supabase start --network-id crm-ci-phase3b -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase3b-db-start.txt" 2>&1
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase3c
+          supabase start --network-id crm-ci-phase3c -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase3c-db-start.txt" 2>&1
           db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_')"
           test "$(printf '%s\n' "$db" | wc -l)" -eq 1
           echo "PHASE2E_DB_CONTAINER=$db" >> "$GITHUB_ENV"
@@ -68,11 +72,15 @@ jobs:
         run: node tests/phase2e-ci.cjs
         env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - name: Concurrent real local API saves and browser recovery
+        run: node tests/phase3c-load.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - name: Destroy only disposable local stack
         if: always()
-        run: bash scripts/phase3b-cleanup.sh
+        run: bash scripts/phase3c-cleanup.sh
   dependencies:
-    if: github.ref == 'refs/heads/phase-3b-uat-test'
+    if: github.ref == 'refs/heads/phase-3c-performance-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -86,7 +94,7 @@ jobs:
       - name: Audit locked application dependencies (fail on high or critical)
         run: npm audit --audit-level=high
   acceptance:
-    if: github.ref == 'refs/heads/phase-3b-uat-test'
+    if: github.ref == 'refs/heads/phase-3c-performance-test'
     strategy:
       fail-fast: false
       matrix:
@@ -107,4 +115,23 @@ jobs:
         run: node tests/phase3b-uat.cjs
         env:
           UAT_BROWSER: ${{ matrix.browser }}
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+
+  browser-performance:
+    if: github.ref == 'refs/heads/phase-3c-performance-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - name: Measure three fictional datasets through actual Chromium UI
+        run: node tests/phase3c-browser.cjs
+        env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
