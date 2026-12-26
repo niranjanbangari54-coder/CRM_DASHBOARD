@@ -26,8 +26,24 @@ const browserName=process.env.UAT_BROWSER||'chromium';
   const go=async n=>page.locator('#nav [data-page="'+n+'"]').click();
   const act=async(a,scope='#content',id)=>page.locator(scope+' [data-action="'+a+'"]'+(id?'[data-id="'+id+'"]':'')).click();
   const val=async(n,v)=>{const e=page.locator('#modalForm [name="'+n+'"]');if(await e.evaluate(x=>x.tagName)==='SELECT')await e.selectOption(String(v));else await e.fill(String(v));};
-  const submit=async()=>page.locator('#modalForm button[type=submit]').click();
-  const form=async o=>{for(const [k,v] of Object.entries(o))await val(k,v);await submit();};
+  // Wait for the app's deferred dialog focus before entering any values.
+  // Assert actual browser input values and native validation before clicking.
+  const modalReady=async()=>{await page.waitForFunction(()=>document.activeElement?.matches('#modalRoot button[aria-label="Close"]'));};
+  const submit=async(expectedError=false)=>{
+   const dialog=page.locator('#modalForm');
+   const invalid=await dialog.locator('input,select,textarea').evaluateAll(es=>es.filter(e=>!e.validity.valid).map(e=>({name:e.name,value:e.value,message:e.validationMessage})));
+   assert.deepEqual(invalid,[],'native form validity');
+   await dialog.locator('button[type=submit]').click();
+   if(expectedError){await page.locator('#formError').waitFor({state:'visible'});return;}
+   try{await dialog.waitFor({state:'detached',timeout:2000});}
+   catch{const e=await dialog.evaluate(f=>({error:f.querySelector('#formError')?.textContent,fields:Array.from(f.elements).filter(e=>e.name).map(e=>({name:e.name,value:e.value,valid:e.validity.valid,message:e.validationMessage}))}));assert.fail('Form did not save: '+JSON.stringify(e));}
+  };
+  const form=async(o,expectedError=false)=>{
+   await modalReady();
+   for(const [k,v] of Object.entries(o))await val(k,v);
+   for(const [k,v] of Object.entries(o))assert.equal(await page.locator('#modalForm [name="'+k+'"]').inputValue(),String(v),'input '+k);
+   await submit(expectedError);
+  };
   const close=async()=>page.locator('#modalRoot button[aria-label=Close]').click();
   const state=()=>page.evaluate(()=>structuredClone(W()));
   const pass=t=>console.log('PASS ['+browserName+']: '+t);
@@ -55,7 +71,7 @@ const browserName=process.env.UAT_BROWSER||'chromium';
   const fulfill=async(sid,statuses)=>{const before=(await state()).moves.length;await invoice(sid);for(const status of statuses){await act('fulfillment','#modalRoot');await form({status});assert.equal((await state()).sales[0].fulfillment,status);}assert.equal((await state()).moves.length,before);await act('fulfillment','#modalRoot');assert.equal(await page.locator('#modalForm [name=status] option').count(),1);await close();};
   const task=async(category,name)=>{await go('industry');assert.match(await page.locator('#content').innerText(),/Specialized booking, recipe, manufacturing and storefront engines are not implemented/);await act('task');await form({category,name});await act('doneTask');assert.equal((await state()).tasks[0].done,true);};
   const financial=async(expense,net,cost,outflow,profit,tax,gross)=>{
-   await go('finance');await act('expense');await form({name:'Fictional operating expense',amount:expense});
+   await go('finance');await act('expense');await form({name:'Fictional operating expense',amount:expense,date:new Date().toISOString().slice(0,10)});
    await kpi('Net revenue',net);await kpi('Cost of goods',cost);await kpi('Expenses',outflow);await kpi('Net operating profit',profit);
    await go('reports');await kpi('Net sales',net);await kpi('Tax on sales',tax);await kpi('Gross profit',gross);
   };
@@ -64,7 +80,7 @@ const browserName=process.env.UAT_BROWSER||'chromium';
    assert.equal(sales.trim().split(/\r?\n/).length,2);assert.ok(sales.includes(csvSuffix),sales);
    await go('settings');const backup=JSON.parse(await download('backup'));
    assert.equal(backup.id,workspaceId);assert.deepEqual(backup.products,w.products);assert.deepEqual(backup.sales,w.sales);assert.deepEqual(backup.gateways,{});
-   await act('editSettings');await form({currency:'JPY'});assert.match(await page.locator('#formError').innerText(),/Currency is locked/);await close();
+   await act('editSettings');await form({currency:'JPY'},true);assert.match(await page.locator('#formError').innerText(),/Currency is locked/);await close();
    snapshots.push({id:workspaceId,name:w.name,currency:w.currency,products:w.products,sales:w.sales,customers:w.customers,expenses:w.expenses,tasks:w.tasks});
   };
   await page.goto(origin);await page.getByRole('button',{name:'Explore demo',exact:true}).click();
@@ -74,7 +90,7 @@ const browserName=process.env.UAT_BROWSER||'chromium';
   const loaf=await product({name:'Test sourdough',sku:'UAT-LOAF',category:'Bread',cost:2,price:6,stock:6,min:3});
   const flour=await product({name:'Test flour',sku:'UAT-FLOUR',type:'Raw material',cost:2,price:3,stock:2,min:2});
   await go('suppliers');await act('supplier');await form({name:'Fictional flour supplier',email:'supplier@bakery.example.test'});
-  await act('purchase');await form({pid:flour,qty:8});await stock(flour,2);await act('receive');await submit();await stock(flour,10);
+  await act('purchase');await form({pid:flour,qty:8});await stock(flour,2);await act('receive');await modalReady();await submit();await stock(flour,10);
   assert.equal(await page.locator('#content [data-action=receive]').count(),0);
   await go('inventory');await act('stock');await form({pid:loaf,direction:'-1',qty:2,reason:'Fictional spoilage'});await stock(loaf,4);
   const bakerBuyer=await customer({name:'Fictional bakery customer',email:'buyer@bakery.example.test'});
