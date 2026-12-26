@@ -3,10 +3,10 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),c=require
 const {publicKey,seal,unseal,approvalURL}=require('../scripts/phase2e-handoff.cjs');
 const {guard}=require('../scripts/phase2e-cloud.cjs');
 const ref='refs/heads/phase-2e-integration-test',repo='niranjanbangari54-coder/CRM_DASHBOARD';
-const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REF:ref,GITHUB_WORKFLOW_REF:repo+'/.github/workflows/phase-2e-real-sandbox.yml@'+ref,GITHUB_EVENT_NAME:'push',GITHUB_RUN_NUMBER:'2',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_ID:'1234'};
-test('one exact recovery run accepted; every rerun and wrong environment blocked',()=>{
-  guard(env);assert.throws(()=>guard({...env,GITHUB_RUN_NUMBER:'1'}));
-  for(const [k,v] of Object.entries({GITHUB_ACTIONS:'false',GITHUB_REPOSITORY:'other/repo',GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'wrong',GITHUB_EVENT_NAME:'pull_request',GITHUB_RUN_NUMBER:'3',GITHUB_RUN_ATTEMPT:'2',GITHUB_RUN_ID:'',VERCEL:'1',DOCKER_HOST:'tcp://remote'}))assert.throws(()=>guard({...env,[k]:v}));
+const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REF:ref,GITHUB_WORKFLOW_REF:repo+'/.github/workflows/phase-2e-real-sandbox.yml@'+ref,GITHUB_EVENT_NAME:'push',GITHUB_RUN_NUMBER:'3',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_ID:'1234'};
+test('one exact final run accepted; every rerun and wrong environment blocked',()=>{
+  guard(env);for(const n of ['1','2','4'])assert.throws(()=>guard({...env,GITHUB_RUN_NUMBER:n}));
+  for(const [k,v] of Object.entries({GITHUB_ACTIONS:'false',GITHUB_REPOSITORY:'other/repo',GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'wrong',GITHUB_EVENT_NAME:'pull_request',GITHUB_RUN_NUMBER:'4',GITHUB_RUN_ATTEMPT:'2',GITHUB_RUN_ID:'',VERCEL:'1',DOCKER_HOST:'tcp://remote'}))assert.throws(()=>guard({...env,[k]:v}));
 });
 test('private handoff roundtrip and tampered/wrong-key rejection',()=>{
   const pair=c.generateKeyPairSync('rsa',{modulusLength:3072});

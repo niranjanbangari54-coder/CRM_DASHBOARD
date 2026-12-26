@@ -1,5 +1,5 @@
 # INERT TEMPLATE until explicitly copied to .github/workflows/phase-2e-real-sandbox.yml
-# Recovery template. Activate only after explicit permission; original run #1 stopped in preflight.
+# Final approved template. Activate only after successful automated testing; runs #1 and #2 stopped in preflight.
 name: Phase 2E One-Time Real Sandbox Integration
 on:
   push:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   one-shot:
-    if: github.ref == 'refs/heads/phase-2e-integration-test' && github.run_number == 2 && github.run_attempt == 1 && github.event.head_commit.message == 'Execute approved Phase 2E preflight recovery once'
+    if: github.ref == 'refs/heads/phase-2e-integration-test' && github.run_number == 3 && github.run_attempt == 1 && github.event.head_commit.message == 'Execute approved final Phase 2E sandbox test once'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: paypal-phase2e-temporary
