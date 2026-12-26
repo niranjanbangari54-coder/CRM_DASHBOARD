@@ -9,8 +9,8 @@ const timed=async fn=>{const t=performance.now();const result=await fn();return 
 const note=(p,name)=>({...p,audit:[...p.audit,{id:randomUUID(),date:new Date().toISOString(),action:name,detail:name}]});
 async function main(){
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REPOSITORY,'niranjanbangari54-coder/CRM_DASHBOARD');
- assert.equal(process.env.GITHUB_REF,'refs/heads/phase-3c-performance-test');
- assert.ok(process.env.RUNNER_TEMP&&fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase3c-test-stack-owned')));
+ assert.equal(process.env.GITHUB_REF,'refs/heads/phase-3d-scalability-test');
+ assert.ok(process.env.RUNNER_TEMP&&fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase3d-test-stack-owned')));
  assert.ok(!process.env.DOCKER_HOST&&!process.env.DOCKER_CONTEXT);
  const config=JSON.parse(execFileSync('supabase',['status','-o','json'],{encoding:'utf8'}));
  const url=config.API_URL,publicKey=config.ANON_KEY||config.PUBLISHABLE_KEY,adminKey=config.SERVICE_ROLE_KEY||config.SECRET_KEY;
@@ -73,6 +73,20 @@ async function main(){
  assert.ok(bigSave.ms<20000&&bigRead.ms<20000,'large pilot API budget');
  console.log('PASS: one winner, eleven stale writes rejected, explicit fresh save and large-scale integrity');
  await browserRecovery(owners[1],url,publicKey,read);
+ // Repeated bounded rounds over eight owners, retaining the original 24-write benchmark.
+ const soakStart=performance.now(),soakWrite=[],soakRead=[];
+ const states=await Promise.all(owners.map(o=>read(o)));
+ for(let round=0;round<20;round++){
+  const next=states.map(st=>note(st.payload,'Fictional repeated round '+round));
+  const writes=await Promise.all(owners.map((o,i)=>timed(()=>save(o,states[i].revision,next[i],i===0?winner.name:o.name))));
+  writes.forEach((w,i)=>{assert.equal(must(w.result,'repeated parallel save'),states[i].revision+1);soakWrite.push(w.ms);});
+  const actual=await Promise.all(owners.map(o=>timed(()=>read(o))));
+  actual.forEach((r,i)=>{soakRead.push(r.ms);assert.equal(r.result.revision,states[i].revision+1);assert.deepEqual(r.result.payload,next[i]);states[i]=r.result;});
+ }
+ const sw=metrics(soakWrite),sr=metrics(soakRead);
+ console.log('PERF_PHASE3D_REPEAT '+JSON.stringify({owners:8,rounds:20,writes:160,reads:160,duration_ms:Math.round(performance.now()-soakStart),write:sw,read:sr}));
+ assert.ok(sw.p95_ms<10000&&sr.p95_ms<10000&&sw.max_ms<20000&&sr.max_ms<20000);
+ console.log('PASS: 160 repeated independent writes and reads with exact revisions and record integrity');
 }
 async function browserRecovery(owner,url,key,read){
  execFileSync(process.execPath,['scripts/build.cjs'],{env:{PATH:process.env.PATH,SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:key},stdio:'inherit'});
@@ -125,22 +139,47 @@ async function browserRecovery(owner,url,key,read){
   await add(b,lose,'stale@recovery.example.test');await failed(b);
   assert.match(await b.locator('#syncGate').innerText(),/changed in another session/i);
   assert.deepEqual(await read(owner),first);assert.ok(!has(await draft(b,lose),win));
-  await reload(b);await b.getByText(win,{exact:true}).waitFor();
-  assert.equal(await b.getByText(lose,{exact:true}).count(),0);
+  await b.locator('#syncGate [data-sync=verify]').click();
+  await b.getByText('The exact expected revision and contents could not be verified.',{exact:false}).waitFor();
+  assert.deepEqual(await read(owner),first);await draft(b,lose);
+  await reload(b);await b.locator('#listSearch').fill(win);await b.getByText(win,{exact:true}).waitFor();
+  await b.locator('#listSearch').fill(lose);assert.equal(await b.getByText(lose,{exact:true}).count(),0);await b.locator('#listSearch').fill('');
   await add(b,lose,'stale@recovery.example.test');await done(b);
   const second=await read(owner);assert.equal(second.revision,6);assert.ok(has(second.payload,win)&&has(second.payload,lose));
   const endpoint=url+'/rest/v1/rpc/bf_save_workspace';let blocked=0;
   await b.route(endpoint,r=>{blocked++;return r.abort('failed');});
   await add(b,lost,'interrupted@recovery.example.test');await failed(b);
   assert.ok(blocked>=1);assert.deepEqual(await read(owner),second);await draft(b,lost);
+  const beforeCheck=blocked;await b.locator('#syncGate [data-sync=verify]').click();
+  await b.getByText('The exact expected revision and contents could not be verified.',{exact:false}).waitFor();
+  assert.equal(blocked,beforeCheck);assert.deepEqual(await read(owner),second);
   await b.unroute(endpoint);await reload(b);
-  await b.getByText(lose,{exact:true}).waitFor();assert.equal(await b.getByText(lost,{exact:true}).count(),0);
+  await b.locator('#listSearch').fill(lose);await b.getByText(lose,{exact:true}).waitFor();await b.locator('#listSearch').fill(lost);assert.equal(await b.getByText(lost,{exact:true}).count(),0);await b.locator('#listSearch').fill('');
   await add(b,lost,'interrupted@recovery.example.test');await done(b);
   const last=await read(owner);assert.equal(last.revision,7);assert.ok([win,lose,lost].every(n=>has(last.payload,n)));
-  for(const k of ['products','sales','expenses','moves'])assert.deepEqual(last.payload[k],initial.payload[k]);
+  // Server commits, but the browser never receives acknowledgement. Do not resend.
+  const uncertain='Fictional lost acknowledgement';let forwarded=0,requests=0;
+  await b.route(endpoint,async r=>{
+   requests++;if(forwarded===0){forwarded++;const response=await r.fetch({maxRetries:0});assert.equal(response.status(),200);}
+   await r.abort('failed');
+  });
+  await add(b,uncertain,'ack-lost@recovery.example.test');await failed(b);
+  const committed=await read(owner);assert.equal(committed.revision,8);assert.ok(has(committed.payload,uncertain));assert.equal(forwarded,1);
+  const beforeVerify=requests;
+  await b.locator('#syncGate [data-sync=verify]').click();await done(b);
+  assert.equal(requests,beforeVerify);assert.deepEqual(await read(owner),committed);
+  await b.unroute(endpoint);await b.locator('#nav [data-page=settings]').click();
+  assert.equal(await b.locator('[data-health=verified]').innerText(),'1');
+  await b.locator('#nav [data-page=customers]').click();
+  await add(b,'Fictional next confirmed edit','after-verify@recovery.example.test');await done(b);
+  const after=await read(owner);assert.equal(after.revision,9);
+  assert.equal(after.payload.customers.filter(c=>c.name===uncertain).length,1);
+  for(const k of ['products','sales','expenses','moves'])assert.deepEqual(after.payload[k],initial.payload[k]);
+  console.log('PASS: committed write with lost response verified by exact read-back, zero resend, no duplicate, conflict and pre-commit loss remain blocked, next save confirmed');
+  console.log('PERF_PHASE3D_RECONCILE '+JSON.stringify({forwarded,verified_without_resend:true,final_revision:9,duplicate_count:0,uncommitted_draft_protected:true}));
   assert.deepEqual(errors,[]);assert.deepEqual(out,[]);
   console.log('PASS: two real browser sessions, stale save blocked and exported; explicit re-entry after fresh reload; interrupted request before commit, draft export, reload and successful manual recovery');
-  console.log('PERF_RECOVERY '+JSON.stringify({sessions:2,conflict_detected:true,interruption_detected:true,drafts_exported:2,final_revision:7,original_sales_preserved:true}));
+  console.log('PERF_RECOVERY '+JSON.stringify({sessions:2,conflict_detected:true,interruption_detected:true,drafts_exported:2,final_revision:9,original_sales_preserved:true}));
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -17,9 +17,9 @@ async function main(){
   await db.exec("create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$; grant usage on schema auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated");
   await db.query('insert into auth.users values($1),($2)',[a,b]);
   const dir=path.resolve(__dirname,'../supabase/migrations'),migrations=fs.readdirSync(dir).filter(f=>f.endsWith('.sql')).sort();
-  const latest=migrations.pop();
+  const latest=migrations.splice(migrations.indexOf('007_phase2f_record_validation.sql'),1)[0];
   assert.equal(latest,'007_phase2f_record_validation.sql');
-  for(const f of migrations)await db.exec(fs.readFileSync(path.join(dir,f),'utf8'));
+  for(const f of migrations.filter(f=>f<latest))await db.exec(fs.readFileSync(path.join(dir,f),'utf8'));
   await role(db,a);
   await db.query('select public.bf_create_workspace($1,$2,$3,$4,$5,$6::jsonb)',args(payload()));
   await db.query('select public.bf_start_subscription_trial($1)',[w]);

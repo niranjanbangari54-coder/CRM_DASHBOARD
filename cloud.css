@@ -17,3 +17,9 @@
 #accountButton { flex: none; }
 @media(max-width:700px) { .account-card { padding: 24px; } .topbar .searchbar { display: none; } }
 @media print { .account-gate,.sync-gate { display:none!important; } }
+
+/* Phase 3D: compact accessible navigation; the page never hides records from exports. */
+.list-pagination { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px; color:var(--muted); border-top:1px solid var(--line); font-size:12px; }
+.list-pagination .actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+.list-pagination .btn:disabled { opacity:.45; cursor:not-allowed; }
+.list-pagination .btn:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }

@@ -15,12 +15,18 @@ const digest=v=>createHash('sha256').update(JSON.stringify(canonical(v))).digest
  try{
   await db.exec("create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$; grant usage on schema auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated");
   await db.query('insert into auth.users values($1),($2)',[owner,outsider]);
-  const dir=path.resolve(__dirname,'../supabase/migrations');for(const f of fs.readdirSync(dir).filter(f=>f.endsWith('.sql')).sort())await db.exec(fs.readFileSync(path.join(dir,f),'utf8'));
+  const dir=path.resolve(__dirname,'../supabase/migrations');for(const f of fs.readdirSync(dir).filter(f=>f.endsWith('.sql')&&!f.startsWith('008_')).sort())await db.exec(fs.readFileSync(path.join(dir,f),'utf8'));
   await role(db,owner);
   await db.query('select public.bf_create_workspace($1,$2,$3,$4,$5,$6::jsonb)',args(empty()));
   await db.query('select public.bf_start_subscription_trial($1)',[workspace]);
   assert.equal((await save(db,p,1)).rows[0].rev,2);
   const expected=(await read(db)).rows[0];verify(expected.payload,tier);assert.equal(digest(expected.payload),digest(p));
+  await db.exec('reset role');
+  await db.exec(fs.readFileSync(path.join(dir,'008_phase3d_workspace_lookup.sql'),'utf8'));
+  const ix=(await db.query("select indexdef from pg_indexes where schemaname='public' and indexname='workspaces_owner_created_idx'")).rows;
+  assert.equal(ix.length,1);assert.match(ix[0].indexdef,/\(created_by, created_at, id\)/);
+  await role(db,owner);assert.equal(digest((await read(db)).rows[0]),digest(expected));
+  console.log('PASS: additive owner workspace lookup index installed on populated test database, data and revision unchanged');
   const oversized={...p,audit:[{text:'x'.repeat(5000001)}]};
   await assert.rejects(save(db,oversized,2),/exceeds the 5 MB pilot limit/);
   await assert.rejects(save(db,{...p,products:[{stock:-1}]},2),/Invalid integer/);

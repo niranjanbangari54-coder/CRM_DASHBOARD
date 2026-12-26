@@ -5,6 +5,25 @@ let cloudMode = false, accountClient = null, signedUser = null;
 let accountLoading = false, authBusy = false, pendingSave = false, failedSave = false;
 let recoveryMode = /(?:^|[&#?])type=recovery(?:&|$)/.test(location.hash + location.search);
 let generation = 0;
+// In-memory, tab-only operational counters; no telemetry or identifying data.
+let failedAttempt=null,saveHealth=new Map();
+function healthFor(id){if(!saveHealth.has(id))saveHealth.set(id,{confirmed:0,unconfirmed:0,verified:0,last_ms:null});return saveHealth.get(id)}
+function equalJSON(a,b){
+ if(a===b)return true;if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ const ak=Object.keys(a),bk=Object.keys(b);
+ return ak.length===bk.length&&ak.every(k=>Object.hasOwn(b,k)&&equalJSON(a[k],b[k]));
+}
+function operationalHealth(){
+ const bytes=new TextEncoder().encode(JSON.stringify(snapshot(W()).payload)).length;
+ const h=cloudMode?healthFor(W().id):null;
+ return card('Workspace health','Local estimates and activity in this tab only',
+ '<div id="workspaceHealth"><div class="miniRow"><span>Compact JSON size (estimated)</span><strong>'+esc((bytes/1000000).toFixed(2))+' MB</strong></div>'+
+ '<p class="muted">The cloud pilot enforces a 5 MB database JSON limit. Stored JSONB may be larger than this estimate.</p>'+
+ (bytes>=3500000?'<p role="status" class="panelnote">Workspace is approaching the pilot storage limit. Export a backup and review capacity before adding records.</p>':'')+
+ (h?'<div class="miniRow"><span>Confirmed saves</span><strong data-health="confirmed">'+h.confirmed+'</strong></div><div class="miniRow"><span>Unconfirmed save responses</span><strong data-health="unconfirmed">'+h.unconfirmed+'</strong></div><div class="miniRow"><span>Verified by read-back</span><strong data-health="verified">'+h.verified+'</strong></div><div class="miniRow"><span>Last confirmed save/check</span><strong>'+esc(h.last_ms===null?'—':h.last_ms+' ms')+'</strong></div>':'<p class="muted">Cloud save metrics are available only in a signed-in test workspace.</p>')+
+ '<p class="muted">No external monitoring or analytics are connected. Counters reset when this tab reloads or signs out.</p></div>');
+}
+
 const versions = new Map(), savedSnapshots = new Map();
 const billingStates = new Map(), sandboxStates = new Map(), entitlementStates = new Map();
 const sandboxPrice = {starter:29900,professional:79900,business:149900};
@@ -42,13 +61,13 @@ function snapshot(w) {
   return clone({name:w.name, industry:w.industry, country:w.country, currency:w.currency, payload});
 }
 function resetTransient(){
-  page='dashboard';range=30;query='';cart=[];chat=[];
+  page='dashboard';range=30;query='';resetListPages();cart=[];chat=[];
   cartFields={customer:'',discount:0,method:'Cash',paidMode:'full',paid:0,channel:'POS'};
   closeModal();document.querySelector('#globalSearch').value='';
   document.querySelector('#searchResults').classList.add('hide');
 }
 function clearCloud(){
-  cloudMode=false;signedUser=null;versions.clear();savedSnapshots.clear();billingStates.clear();sandboxStates.clear();entitlementStates.clear();billingViewId=null;
+  cloudMode=false;signedUser=null;failedAttempt=null;saveHealth.clear();versions.clear();savedSnapshots.clear();billingStates.clear();sandboxStates.clear();entitlementStates.clear();billingViewId=null;
   state={active:null,workspaces:[],dark:false};resetTransient();
 }
 function hideApp(){appRoot.hidden=true;appRoot.inert=true;gate.classList.remove('hide')}
@@ -90,7 +109,7 @@ function demoMode(){
 }
 function showSync(title,message,failed=false){
   syncGate.classList.remove('hide');appRoot.inert=true;
-  syncGate.innerHTML='<div class="account-card"><h2>'+esc(title)+'</h2><p class="muted">'+esc(message)+'</p>'+(failed?'<div class="actions"><button class="btn primary" data-sync="export">Download unsaved workspace copy</button><button class="btn" data-sync="reload">Reload cloud records (discard local edits)</button></div>':'')+'</div>';
+  syncGate.innerHTML='<div class="account-card"><h2>'+esc(title)+'</h2><p class="muted">'+esc(message)+'</p>'+(failed?'<div class="actions"><button class="btn primary" data-sync="export">Download unsaved workspace copy</button><button class="btn" data-sync="verify">Check saved cloud records</button><button class="btn" data-sync="reload">Reload cloud records (discard local edits)</button></div>':'')+'</div>';
 }
 function closeSync(){syncGate.classList.add('hide');syncGate.innerHTML='';appRoot.inert=appRoot.hidden}
 function rpcArgs(w,s){return {p_workspace:w.id,p_name:s.name,p_industry:s.industry,p_country:s.country,p_currency:s.currency,p_payload:s.payload}}
@@ -105,28 +124,52 @@ async function cloudSave(message='Workspace saved'){
   const w=W(); if(!w)return false;
   const s=snapshot(w),serialized=JSON.stringify(s);
   if(savedSnapshots.get(w.id)===serialized)return true;
-  const activeGeneration=generation;
+  const activeGeneration=generation,expected=versions.get(w.id)||0,started=performance.now();
   pendingSave=true;showSync('Saving workspace','Please wait while Supabase confirms your changes.');
   try{
     let rev;
     if(!versions.has(w.id))rev=await createCloudWorkspace(w,s);
     else{
-      const expected=versions.get(w.id);
       const {data,error}=await accountClient.rpc('bf_save_workspace',{...rpcArgs(w,s),p_expected_revision:expected});
       if(error)throw error;
       rev=Number(data);
       if(rev!==expected+1)throw Error('Save version could not be verified.');
     }
     if(generation!==activeGeneration)return false;
-    versions.set(w.id,rev);savedSnapshots.set(w.id,serialized);pendingSave=false;closeSync();
+    versions.set(w.id,rev);savedSnapshots.set(w.id,serialized);pendingSave=false;failedAttempt=null;const h=healthFor(w.id);h.confirmed++;h.last_ms=Math.round(performance.now()-started);closeSync();
     void requestEntitlement(w.id);
-    toast(message+' · saved to cloud');return true;
+    if(page==='settings')render();toast(message+' · saved to cloud');return true;
   }catch(e){
     if(generation!==activeGeneration)return false;
-    pendingSave=false;failedSave=true;
-    showSync('Cloud save not confirmed',String(e.message||'Network or database error.')+' Your changes remain in this tab. Export a copy before reloading. If another device saved first, reload and re-enter the change.',true);
+    pendingSave=false;failedSave=true;healthFor(w.id).unconfirmed++;
+    failedAttempt={id:w.id,user:signedUser.id,generation:activeGeneration,expected:expected+1,s,serialized};
+    const reason=e.code==='40001'?'Workspace changed in another session.':e.code==='42501'?'The server denied editing access.':'The save response could not be confirmed.';
+    showSync('Cloud save not confirmed',reason+' Your changes remain in this tab. Check saved cloud records without retrying, or export a copy before reloading.',true);
     return false;
   }
+}
+// Read-only reconciliation: never retry a mutation whose outcome is uncertain.
+async function verifyFailedSave(){
+ const a=failedAttempt;if(!failedSave||pendingSave||!a||!cloudMode||signedUser?.id!==a.user||W()?.id!==a.id)return;
+ pendingSave=true;showSync('Checking saved cloud records','Reading the current revision without resending the change.');
+ const started=performance.now(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+ let confirmed=false;
+ try{
+  const {data,error}=await accountClient.from('workspaces').select('id,name,industry,country,currency,workspace_data(payload,revision)').eq('id',a.id).eq('created_by',a.user).abortSignal(controller.signal).single();
+  if(error)throw error;
+  if(generation!==a.generation||signedUser?.id!==a.user||W()?.id!==a.id)return;
+  const d=Array.isArray(data.workspace_data)?data.workspace_data[0]:data.workspace_data;
+  const observed={name:data.name,industry:data.industry,country:data.country,currency:data.currency,payload:d?.payload};
+  confirmed=data.id===a.id&&Number(d?.revision)===a.expected&&equalJSON(observed,a.s)&&equalJSON(snapshot(W()),a.s);
+  if(confirmed){
+   versions.set(a.id,a.expected);savedSnapshots.set(a.id,a.serialized);failedAttempt=null;failedSave=false;pendingSave=false;
+   const h=healthFor(a.id);h.confirmed++;h.verified++;h.last_ms=Math.round(performance.now()-started);
+   closeSync();render();void requestEntitlement(a.id);toast('Matching saved cloud records verified · no change resent');return;
+  }
+ }catch{/* A failed read cannot confirm a write; keep the existing draft and gate. */}
+ finally{clearTimeout(timer);}
+ if(generation!==a.generation||signedUser?.id!==a.user)return;
+ pendingSave=false;showSync('Cloud save not confirmed','The exact expected revision and contents could not be verified. Your draft is still here. Export it before reloading and review any newer records. No change was resent.',true);
 }
 async function loadCloud(){
   if(accountLoading)return;
@@ -219,6 +262,7 @@ gate.addEventListener('click',async event=>{
 gate.addEventListener('submit',submitAccount);
 syncGate.addEventListener('click',event=>{
   const action=event.target.closest('[data-sync]')?.dataset.sync;
+  if(action==='verify')void verifyFailedSave();
   if(action==='export')download('businessflow-unsaved-test-workspaces.json',JSON.stringify(state.workspaces,null,2),'application/json');
   if(action==='reload'){if(confirm('Discard changes in this tab and reload the saved cloud records?')) location.reload()}
 });
@@ -454,6 +498,8 @@ setInterval(()=>{
 },15000);
 window.addEventListener('focus',()=>{if(guarded()){applyEntitlementUI();void requestEntitlement();}});
 
+const settingsOriginal=pages.settings;
+pages.settings=()=>settingsOriginal()+'<div style="margin-top:16px">'+operationalHealth()+'</div>';
 const renderOriginal=render;
 render=function(){
   renderOriginal();
