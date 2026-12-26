@@ -3,16 +3,16 @@
 set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${GITHUB_REPOSITORY:-}" = niranjanbangari54-coder/CRM_DASHBOARD
-test "${GITHUB_REF:-}" = refs/heads/phase-2f-readiness-test
+test "${GITHUB_REF:-}" = refs/heads/phase-3a-functional-test
 test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
 test -n "${RUNNER_TEMP:-}"
-if ! test -f "$RUNNER_TEMP/phase2f-test-stack-owned"; then
+if ! test -f "$RUNNER_TEMP/phase3a-test-stack-owned"; then
   echo "No test stack reserved by this job; nothing removed."
   exit 0
 fi
-network=crm-ci-phase2f
+network=crm-ci-phase3a
 if test -e supabase/config.toml; then
-  if ! supabase stop --no-backup > "$RUNNER_TEMP/phase2f-db-stop.txt" 2>&1; then
+  if ! supabase stop --no-backup > "$RUNNER_TEMP/phase3a-db-stop.txt" 2>&1; then
     echo "CLI stop incomplete; checking exact disposable resources."
   fi
 fi
@@ -50,5 +50,5 @@ fi
 if docker network inspect "$network" >/dev/null 2>&1; then echo 'Test network removal not verified'; exit 1; fi
 test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
 test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
-rm -f "$RUNNER_TEMP/phase2f-db-start.txt" "$RUNNER_TEMP/phase2f-db-stop.txt" "$RUNNER_TEMP/phase2f-one-attempt.json"
+rm -f "$RUNNER_TEMP/phase3a-db-start.txt" "$RUNNER_TEMP/phase3a-db-stop.txt" "$RUNNER_TEMP/phase3a-one-attempt.json"
 echo "PASS: disposable test containers, volumes and network removed"
