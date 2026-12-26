@@ -1,0 +1,70 @@
+# INERT TEMPLATE until explicitly copied to .github/workflows/phase-2e-real-sandbox.yml
+# The workflow is introduced once, only after the temporary environment is ready.
+name: Phase 2E One-Time Real Sandbox Integration
+on:
+  push:
+    branches: [phase-2e-integration-test]
+    paths: ['.github/workflows/phase-2e-real-sandbox.yml']
+permissions:
+  contents: read
+concurrency:
+  group: phase-2e-one-approved-sandbox-test
+  cancel-in-progress: false
+jobs:
+  one-shot:
+    if: github.ref == 'refs/heads/phase-2e-integration-test' && github.run_number == 1 && github.run_attempt == 1 && github.event.head_commit.message == 'Execute approved Phase 2E sandbox test once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: paypal-phase2e-temporary
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+      - name: Install locked project dependencies and validate test scope
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.62.1
+          node --test tests/phase2e-provider.test.cjs tests/phase2e-cloud.test.cjs
+          npm test
+          npx playwright install --with-deps chromium
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: '3.8.0'
+      - name: Install pinned tunnel binary
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' --proto-redir '=https' 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64' -o "$RUNNER_TEMP/phase2e-cloudflared"
+          printf '%s  %s\n' 758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2 "$RUNNER_TEMP/phase2e-cloudflared" | sha256sum -c -
+          chmod 700 "$RUNNER_TEMP/phase2e-cloudflared"
+      - name: Start disposable isolated database (no hosted project)
+        shell: bash
+        run: |
+          test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
+          test ! -e supabase/config.toml
+          supabase init
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase2e
+          supabase start --network-id crm-ci-phase2e -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase2e-db-start.txt" 2>&1
+          db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_')"
+          test -n "$db"
+          test "$(printf '%s\n' "$db" | wc -l)" -eq 1
+          echo "PHASE2E_DB_CONTAINER=$db" >> "$GITHUB_ENV"
+      - name: One sandbox webhook, one approved checkout and one cancellation
+        env:
+          PAYPAL_SANDBOX_CLIENT_ID: ${{ secrets.PAYPAL_SANDBOX_CLIENT_ID }}
+          PAYPAL_SANDBOX_CLIENT_SECRET: ${{ secrets.PAYPAL_SANDBOX_CLIENT_SECRET }}
+          PHASE2E_HANDOFF_PUBLIC_KEY: ${{ vars.PHASE2E_HANDOFF_PUBLIC_KEY }}
+        run: node scripts/phase2e-cloud.cjs
+      - name: Destroy disposable database and verify cleanup
+        if: always()
+        shell: bash
+        run: |
+          if test -e supabase/config.toml; then
+            supabase stop --no-backup > "$RUNNER_TEMP/phase2e-db-stop.txt" 2>&1
+          fi
+          if docker network inspect crm-ci-phase2e >/dev/null 2>&1; then docker network rm crm-ci-phase2e; fi
+          test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
+          rm -f "$RUNNER_TEMP/phase2e-db-start.txt" "$RUNNER_TEMP/phase2e-db-stop.txt" "$RUNNER_TEMP/phase2e-one-attempt.json"
+          echo "PASS: disposable test database and network removed"
