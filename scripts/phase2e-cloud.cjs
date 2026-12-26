@@ -1,5 +1,5 @@
 'use strict';
-// A credential-bearing entry point only for the first run of the isolated one-shot workflow.
+// A credential-bearing entry point only for the single explicitly approved recovery run of the isolated one-shot workflow.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync,spawn}=require('node:child_process');
 const {publicKey,seal,approvalURL}=require('./phase2e-handoff.cjs');
@@ -11,7 +11,7 @@ const WORKFLOW='niranjanbangari54-coder/CRM_DASHBOARD/.github/workflows/phase-2e
 function guard(env){
   if(env.GITHUB_ACTIONS!=='true'||env.GITHUB_REPOSITORY!=='niranjanbangari54-coder/CRM_DASHBOARD'||
     env.GITHUB_REF!==BRANCH||env.GITHUB_WORKFLOW_REF!==WORKFLOW||env.GITHUB_EVENT_NAME!=='push'||
-    env.GITHUB_RUN_NUMBER!=='1'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^\d+$/.test(env.GITHUB_RUN_ID||'')||
+    env.GITHUB_RUN_NUMBER!=='2'||env.GITHUB_RUN_ATTEMPT!=='1'||!/^\d+$/.test(env.GITHUB_RUN_ID||'')||
     env.VERCEL||env.VERCEL_ENV||env.DOCKER_HOST||env.DOCKER_CONTEXT)
     throw Error('One-shot workflow guard rejected');
 }
@@ -34,8 +34,12 @@ async function tunnel(port,bin){
   }catch(e){child.kill();throw e;}
 }
 async function main(){
-  guard(process.env);
-  const key=publicKey(process.env.PHASE2E_HANDOFF_PUBLIC_KEY);
+  // The prior run was rejected before provider I/O. Only run #2, attempt #1 can recover.
+  // The workflow additionally binds the exact recovery commit message.
+  try{guard(process.env);}catch{console.error('Preflight: runner scope rejected before any PayPal request');return void(process.exitCode=1);}
+  let key;
+  try{key=publicKey(process.env.PHASE2E_HANDOFF_PUBLIC_KEY);}catch{console.error('Preflight: public key invalid before any PayPal request');return void(process.exitCode=1);}
+  console.log('PASS: isolated recovery run guard and RSA public key format');
   const client=process.env.PAYPAL_SANDBOX_CLIENT_ID,secret=process.env.PAYPAL_SANDBOX_CLIENT_SECRET;
   if(!client||!secret)throw Error('Temporary environment credentials missing');
   // Never let browser, Docker or tunnel sub-processes inherit credentials.

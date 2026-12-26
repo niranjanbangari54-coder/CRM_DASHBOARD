@@ -32,9 +32,14 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: '3.8.0'
-      - run: supabase init
       - name: Start disposable stack on loopback network
         run: |
+          test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
+          test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
+          test ! -e supabase/config.toml
+          if docker network inspect crm-ci-phase2e >/dev/null 2>&1; then exit 1; fi
+          touch "$RUNNER_TEMP/phase2e-test-stack-owned"
+          supabase init
           docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase2e
           supabase start --network-id crm-ci-phase2e -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
           db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_')"
@@ -44,8 +49,6 @@ jobs:
         run: node tests/supabase-local.cjs
       - name: Real local browser and database integration using fake provider
         run: node tests/phase2e-ci.cjs
-      - name: Cleanup disposable database
+      - name: Cleanup disposable database and verify exact resource removal
         if: always()
-        run: |
-          if command -v supabase >/dev/null 2>&1; then supabase stop --no-backup || true; fi
-          docker network rm crm-ci-phase2e || true
+        run: bash scripts/phase2e-cleanup.sh

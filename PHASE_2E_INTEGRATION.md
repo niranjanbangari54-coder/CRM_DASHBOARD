@@ -96,3 +96,20 @@ The workflow template is not active until the one-time execution commit. The
 runner is not yet verified against genuine PayPal; provider errors or interrupted
 cleanup must be investigated rather than retried. The simulated expiry does not
 prove that an actual month-long renewal has occurred.
+
+
+## Run #1 stopped before provider activity (2026-12-26)
+
+GitHub run 51907957240, job 160486350265: the credentialized cloud entry point
+ended at top-level preflight, in 0.25 seconds. The logged public key has a
+trailing line break and its trimmed DER key parses as RSA-3072. No local session
+creation, tunnel, registration, checkout, or cancellation stage was reached.
+The key validation now trims outer whitespace (internal malformed data remains
+rejected). The disposable network did not pass explicit cleanup; the hosted
+runner was torn down after job completion. The new cleanup verifies exact
+project containers, volumes and network and fails closed outside the test
+runner. A credential-free rehearsal must pass. If the owner explicitly allows
+recovery, only workflow run #2, attempt #1, on the exact test branch and with the
+specified recovery commit message may reach the actual sandbox. No automatic
+retry or extra subscription. The originally downloaded Mac key and decrypt
+tool remain compatible.

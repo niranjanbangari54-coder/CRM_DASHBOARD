@@ -5,6 +5,8 @@ const {execFileSync}=require('node:child_process');
 const KEY=path.join(os.homedir(),'.businessflow-phase2e-private.pem');
 const AAD=Buffer.from('BusinessFlow 360 AI Phase 2E encrypted handoff v1');
 function publicKey(value){
+  // Clipboard-generated public keys may have a trailing CR/LF. Only trim outer whitespace.
+  if(typeof value==='string')value=value.trim();
   if(typeof value!=='string'||! /^[A-Za-z0-9+/]+={0,2}$/.test(value)||value.length>1500)throw Error('Invalid public key');
   const key=c.createPublicKey({key:Buffer.from(value,'base64'),format:'der',type:'spki'});
   if(key.asymmetricKeyType!=='rsa'||key.asymmetricKeyDetails.modulusLength!==3072)throw Error('RSA 3072 public key required');
