@@ -47,7 +47,7 @@ function paypal(c,fetcher){
     const r=await fetcher(BASE+'/v1/oauth2/token',{method:'POST',headers:{
       Authorization:'Basic '+Buffer.from(c.client+':'+c.secret).toString('base64'),
       'Content-Type':'application/x-www-form-urlencoded'
-    },body:'grant_type=client_credentials',signal:AbortSignal.timeout(10000)});
+    },body:'grant_type=client_credentials',signal:AbortSignal.timeout(10000),redirect:'error'});
     if(!r.ok)fail(502,'PayPal sandbox authentication failed.');
     const data=await r.json();
     if(typeof data.access_token!=='string'||!data.access_token)fail(502,'PayPal sandbox authentication failed.');
