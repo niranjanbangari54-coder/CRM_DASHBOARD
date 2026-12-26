@@ -4,9 +4,9 @@
 
 This branch is intentionally **not deployable**. Production main, Vercel, and hosted
 Supabase must not be modified. Previous Phase 2D API route stays disabled; the only
-actual provider integration is the manually launched Mac-only test runner.
+actual provider integration is limited to dedicated test runners, never deployed routes.
 The CI workflow uses fake provider HTTP responses, synthetic data and a disposable
-Supabase stack. No credentials are passed to CI. The repository is public: never
+Supabase stack. No credentials are passed to the rehearsal CI. The repository is public: never
 upload approval URLs, receipts, credentials, environment files or screenshots containing them.
 
 Owner-approved scope: one new USD 29 Starter monthly sandbox subscription, one
@@ -59,3 +59,40 @@ The runner is prepared, not yet tested against PayPal's real sandbox. The
 automated rehearsal is not evidence of genuine PayPal integration or production
 readiness; final Phase 2E pass requires genuine registered sandbox events and
 actual test cleanup. Actual user Mac setup remains to be confirmed.
+
+
+## Approved alternative: isolated GitHub-hosted runner
+
+The owner's Mac lacks Docker and Supabase CLI and is on macOS 12.7.6.
+Do not install unsupported software or alter the production project. The owner
+approved a separate temporary sandbox-only GitHub environment.
+
+1. Create a new environment named `paypal-phase2e-temporary`; restrict it to the
+   exact branch `phase-2e-integration-test`. Do not alter the existing environment.
+2. Add the designated sandbox app Client ID and Secret as environment secrets
+   `PAYPAL_SANDBOX_CLIENT_ID` and `PAYPAL_SANDBOX_CLIENT_SECRET`. Never share values.
+3. Run the standalone `scripts/phase2e-handoff.cjs key` via Node on the Mac.
+   It prints only the RSA public key and stores the private key with mode 0600
+   in the user's home directory. Add the public key as the environment variable
+   `PHASE2E_HANDOFF_PUBLIC_KEY`. Keep the private key on the Mac.
+4. Only after the user confirms readiness and the rehearsal succeeds, introduce
+   the workflow from the inert template in `scripts/phase2e-real-sandbox.yml`.
+   The exact branch, first run number, first attempt, exact commit message and
+   workflow path are mandatory. The runner also creates an exclusive receipt
+   before provider calls. No rerun or second creation after any uncertainty.
+5. Copy the encrypted CHECKOUT_HANDOFF code from Actions and run the local
+   `scripts/phase2e-handoff.cjs open`. The verified sandbox URL opens after explicit
+   confirmation; use the designated sandbox buyer. The runner verifies the
+   signed events and automatically cancels the exact new subscription.
+   The return URL is local to the runner and may not load on the Mac.
+6. After test completion, remove only the temporary environment, confirm the
+   temporary webhook and new subscription are cleaned up, and retain the
+   encrypted diagnostic receipt. On interruption, manually inspect the
+   private CLEANUP_HANDOFF; never retry checkout. No production deployment.
+
+Public logs contain no plaintext checkout URL, payment credentials or provider
+resource IDs. Only the owner can decrypt the handoff using the local private key.
+The workflow template is not active until the one-time execution commit. The
+runner is not yet verified against genuine PayPal; provider errors or interrupted
+cleanup must be investigated rather than retried. The simulated expiry does not
+prove that an actual month-long renewal has occurred.

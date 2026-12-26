@@ -24,6 +24,8 @@ jobs:
         run: node --test tests/phase2e-provider.test.cjs
       - name: Install local test packages
         run: npm install --no-save --package-lock=false @electric-sql/pglite@0.6.4 playwright
+      - name: Test public-log encryption and one-shot cloud guard
+        run: node --test tests/phase2e-cloud.test.cjs
       - run: node tests/subscription-pilot.cjs
       - run: node tests/entitlements-local.cjs
       - run: npx playwright install --with-deps chromium

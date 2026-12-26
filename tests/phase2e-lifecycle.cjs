@@ -16,7 +16,7 @@ async function expireDisposable(state,session,dbContainer){
   const e=await session.entitlement();
   assert.equal(e.state,'cancelled_expired');assert.equal(e.can_write,false);
 }
-async function exercise({state,session,dbContainer,registeredURL,approve,prepareCancel=()=>{},aborted=()=>false,log=console.log}){
+async function exercise({state,session,dbContainer,registeredURL,approve,prepareCancel=()=>{},aborted=()=>false,approvalTimeout=480000,log=console.log}){
   let browser;
   try{
     await session.preflight();
@@ -26,7 +26,7 @@ async function exercise({state,session,dbContainer,registeredURL,approve,prepare
     await browser.pending();
     log('PASS: pending checkout remains read-only');
     await approve(url);
-    const paid=await session.waitFor(()=>session.paid(),{timeout:480000,aborted});
+    const paid=await session.waitFor(()=>session.paid(),{timeout:approvalTimeout,aborted});
     await browser.paid();
     log('PASS: signed sale and activation, verified USD 29 and actual browser editing');
     await prepareCancel();
