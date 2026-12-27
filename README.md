@@ -1,3 +1,5 @@
+> **Phase 5A isolated pre-launch verification only.** No deployment or live sales. See [release gate and preparation runbook](PHASE_5A_PRELAUNCH_READINESS.md). Do not use hosted credentials or real customer data.
+
 # Phase 4C — isolated international commercial readiness preview
 
 **Do not deploy or merge this branch.** The approved work uses fictional data and disposable local tests only. No real payments, new subscriptions, credential changes, production changes or hosted deployment. See [Phase 4C commercial readiness and launch gates](PHASE_4C_INTERNATIONAL_COMMERCIAL_READINESS.md). The historical Phase 1 documentation below is retained for context only; its setup instructions are not authorized for this branch.

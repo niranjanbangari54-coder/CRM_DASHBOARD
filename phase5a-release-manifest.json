@@ -1,0 +1,117 @@
+{
+  "format": 1,
+  "baseline_commit": "92f5d494b13782f0d877f7ccecb1d934a6cadace",
+  "baseline_tree": "f674dc3b59350049fee20867bee23ad887d85146",
+  "files": [
+    {
+      "path": "api/paypal-sandbox.mjs",
+      "bytes": 327,
+      "sha256": "0785e62ca73dc936eec33541cab66c7c479f4f80db2a007fb46d0b0f56c2a703"
+    },
+    {
+      "path": "app.js",
+      "bytes": 76347,
+      "sha256": "af91a95b25766c8c559608ad2307e4ecb5dfb38d51b5032be256992ee3ba443c"
+    },
+    {
+      "path": "cloud.css",
+      "bytes": 9195,
+      "sha256": "57774db709e2a9bc7337abf93c4afb69c8e22f8891bc01a96d6880438a6487a9"
+    },
+    {
+      "path": "cloud.js",
+      "bytes": 45415,
+      "sha256": "ec7b618d2968cc8a5fa4cb4b817351425509f237d267320a056b1695cd1ae39e"
+    },
+    {
+      "path": "index.html",
+      "bytes": 21132,
+      "sha256": "0d5f61dbb16cf444aec18d8250d640500dfd9a7b5fe38f872b67479ad5ce2ddc"
+    },
+    {
+      "path": "package-lock.json",
+      "bytes": 18542,
+      "sha256": "4cae9cabbf31d881829db2044b4a5ad1426823b221de20b03aa27ab97bc802e6"
+    },
+    {
+      "path": "package.json",
+      "bytes": 320,
+      "sha256": "1499d038777db64b9cbf3a1b936ea4a97f3d48f880518ecb52d86cb2d33bc4cf"
+    },
+    {
+      "path": "scripts/build.cjs",
+      "bytes": 1863,
+      "sha256": "5303c843e2f9af701beb20f95b510c81f371b0eaa3388399a762a5467b8e900c"
+    },
+    {
+      "path": "scripts/sdk-entry.js",
+      "bytes": 102,
+      "sha256": "4e9c675506dd1a34e238c61010bb10343b3498b1f398e947d3555991e21a84be"
+    },
+    {
+      "path": "server/paypal-sandbox.cjs",
+      "bytes": 19220,
+      "sha256": "eaa2ed0da61fc4d7e7ff01a72af67457b095a7b6164fc7c95d0eba40101e0a3d"
+    },
+    {
+      "path": "server/phase2e-provider.cjs",
+      "bytes": 5172,
+      "sha256": "e123b3c3958d51b5e79b4503a2918c76831b537f1d6905a91c017b6c521d0021"
+    },
+    {
+      "path": "server/phase2e-session.cjs",
+      "bytes": 11560,
+      "sha256": "2387ef0a0e0ef1ddec60da5e9ae710a20f0f22f645be4cf5f9008cac4838ba29"
+    },
+    {
+      "path": "server/phase4a-staging.cjs",
+      "bytes": 5333,
+      "sha256": "b01a1e8e965ff684f3691c1a1b40f3142c3b9731cc3f0b0e8cbdc13e490b437b"
+    },
+    {
+      "path": "supabase/migrations/001_businessflow_foundation.sql",
+      "bytes": 5178,
+      "sha256": "f392f452e69889ffc004a94986ade000538e62674227c16cda40b9ca4a526ef9"
+    },
+    {
+      "path": "supabase/migrations/002_api_permissions.sql",
+      "bytes": 480,
+      "sha256": "d73f5b0f252560baa75659bba4bc3876b5bb5940c44291d05c17bc28f8fc5b4a"
+    },
+    {
+      "path": "supabase/migrations/003_cloud_workspace_pilot.sql",
+      "bytes": 9079,
+      "sha256": "e7680bd15850eb36a7638bdfdd5e82e21523c0819c7a013c28b9b2954d7e8a1e"
+    },
+    {
+      "path": "supabase/migrations/004_subscription_pilot.sql",
+      "bytes": 4106,
+      "sha256": "e5bcf6f0acd54f13858326502833d5124c09f74828dd65448e2c9ddb872a7485"
+    },
+    {
+      "path": "supabase/migrations/005_paypal_sandbox.sql",
+      "bytes": 8158,
+      "sha256": "a1bbfa8f5f258d6983d96526ab0077986f19751826438bff36f811d1075558b7"
+    },
+    {
+      "path": "supabase/migrations/006_sandbox_entitlements.sql",
+      "bytes": 12278,
+      "sha256": "7f1d306e325b59b7dbad20f00cd6cb7d6d9cdadac629dcc1fbb9c0bed4c469e4"
+    },
+    {
+      "path": "supabase/migrations/007_phase2f_record_validation.sql",
+      "bytes": 5210,
+      "sha256": "f83dde204d9f1e253d01d2f32a07f65fe73cd4170bca55e9f9cfd8b1853787f1"
+    },
+    {
+      "path": "supabase/migrations/008_phase3d_workspace_lookup.sql",
+      "bytes": 277,
+      "sha256": "7fa2b33617fbe46c29c404b518c00cb42e892e05b0999a815968a0f74d447ef2"
+    },
+    {
+      "path": "vercel.json",
+      "bytes": 1164,
+      "sha256": "39ec02c17e1c9bb821800959b1f2c8624a89ca6b6915014d1dd21a99f52ece11"
+    }
+  ]
+}
