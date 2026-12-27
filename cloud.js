@@ -4,7 +4,7 @@
 let cloudMode = false, accountClient = null, signedUser = null;
 let accountLoading = false, authBusy = false, pendingSave = false, failedSave = false;
 let recoveryMode = /(?:^|[&#?])type=recovery(?:&|$)/.test(location.hash + location.search);
-let generation = 0;
+let generation = 0, authIdentity = null;
 // In-memory, tab-only operational counters; no telemetry or identifying data.
 let failedAttempt=null,saveHealth=new Map();
 function healthFor(id){if(!saveHealth.has(id))saveHealth.set(id,{confirmed:0,unconfirmed:0,verified:0,last_ms:null});return saveHealth.get(id)}
@@ -68,10 +68,26 @@ function resetTransient(){
 }
 function clearCloud(){
   cloudMode=false;signedUser=null;failedAttempt=null;saveHealth.clear();versions.clear();savedSnapshots.clear();billingStates.clear();sandboxStates.clear();entitlementStates.clear();billingViewId=null;
-  state={active:null,workspaces:[],dark:false};resetTransient();
+  state={active:null,workspaces:[],dark:false};
+  // Hiding a view is not erasing it. Remove account-specific DOM, including
+  // hidden search results, form drafts, prior workspace names and toast text.
+  hideApp();resetTransient();setDrawer(false);closeSearch();
+  for(const id of ['content','workspace','nav','searchResults','toast'])document.getElementById(id).replaceChildren();
+  clearTimeout(toastTimer);document.querySelector('#toast').className='toast hide';
+  document.querySelector('#workAvatar').textContent='BF';
+  document.querySelector('#workType').textContent='Business workspace';
+  document.querySelector('#crumb').textContent='Overview';
+  document.querySelector('#ownerLabel').textContent='Business owner';
+  document.querySelector('#roleLabel').textContent='Signed out';
+  document.querySelector('#workspaceMode').textContent='No active workspace';
+  document.querySelector('#accountButton').textContent='Sign in';
+}
+function endSessionView(){
+  generation++;accountLoading=false;pendingSave=false;failedSave=false;
+  clearCloud();recoveryMode=false;closeSync();
 }
 function hideApp(){appRoot.hidden=true;appRoot.inert=true;gate.classList.remove('hide')}
-function showApp(){gate.classList.add('hide');appRoot.hidden=false;appRoot.inert=false;render()}
+function showApp(){gate.classList.add('hide');gate.replaceChildren();appRoot.hidden=false;appRoot.inert=false;render()}
 function showGate(title,body,message='',error=false){
   hideApp();
   gate.innerHTML='<div class="account-card"><div class="account-logo">BF</div><div><h1>BusinessFlow 360 AI</h1><p class="muted">AI DIGITAL GROWTH HUB</p></div><h2>'+esc(title)+'</h2>'+body+'<div id="accountMessage" role="status" class="account-alert '+(error?'error':'')+'">'+esc(message)+'</div></div>';
@@ -180,9 +196,11 @@ async function loadCloud(){
     const {data:auth,error:authError}=await accountClient.auth.getUser();
     if(authError||!auth?.user)throw Error(authError?.message||'Sign in again.');
     if(generation!==activeGeneration)return;
-    signedUser=auth.user;
+    if(authIdentity&&authIdentity!==auth.user.id)throw Error('Session changed. Sign in again.');
+    authIdentity=auth.user.id;signedUser=auth.user;
     const {error:profileError}=await accountClient.from('profiles').upsert({id:signedUser.id,display_name:String(signedUser.user_metadata?.display_name||'').slice(0,100)},{onConflict:'id',ignoreDuplicates:true});
     if(profileError)throw profileError;
+    if(generation!==activeGeneration)return;
     const {data,error}=await accountClient.from('workspaces').select('id,name,industry,country,currency,workspace_data(payload,revision)').eq('created_by',signedUser.id).order('created_at',{ascending:true});
     if(error)throw error;
     if(generation!==activeGeneration)return;
@@ -211,7 +229,7 @@ async function signOut(){
   try{
     const {error}=await accountClient.auth.signOut();
     if(error)throw error;
-    generation++;clearCloud();recoveryMode=false;failedSave=false;closeSync();authScreen('login','Signed out.');
+    authIdentity=null;endSessionView();authScreen('login','Signed out.');
   }catch(e){if(appRoot.hidden)setAccountMessage(String(e.message||'Sign-out failed.'),true);else toast('Sign-out failed: '+String(e.message||'Try again.'),'error')}
   finally{authBusy=false}
 }
@@ -395,6 +413,7 @@ async function requestBilling(start=false){
     if(error||!validBillingResponse(data))throw Error('Subscription status unavailable');
     billingStates.set(workspaceId,{result:data});
     if(start)await requestEntitlement(workspaceId);
+    if(g!==generation||!cloudMode)return;
     if(page==='billing'&&W().id===workspaceId){render();if(start&&data.status==='trialing')toast('Pilot trial confirmed by database');}
   }catch{
     if(g!==generation||!cloudMode)return;
@@ -523,15 +542,25 @@ async function boot(){
     accountClient=window.createBusinessFlowClient(c.url,c.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});
     accountClient.auth.onAuthStateChange((event,session)=>{
       // Never await database or auth calls inside this SDK callback.
-      if(event==='PASSWORD_RECOVERY'&&session){recoveryMode=true;setTimeout(()=>recoveryScreen(),0)}
-      if ((event==='SIGNED_IN'||event==='TOKEN_REFRESHED') && signedUser && session?.user?.id && session.user.id!==signedUser.id) {
-        // Another tab changed the session. Do not keep displaying the previous account.
-        setTimeout(()=>{generation++;accountLoading=false;pendingSave=false;failedSave=false;clearCloud();closeSync();loadCloud()},0);
+      const nextId=session?.user?.id||null,previousId=authIdentity;
+      if(event==='SIGNED_OUT'){
+        authIdentity=null;endSessionView();authScreen('login','Session ended. Sign in again.');return;
       }
-      if(event==='SIGNED_OUT'&&!authBusy){setTimeout(()=>{generation++;accountLoading=false;pendingSave=false;failedSave=false;clearCloud();recoveryMode=false;closeSync();authScreen('login','Session ended. Sign in again.')},0)}
+      if(nextId)authIdentity=nextId;
+      if(event==='PASSWORD_RECOVERY'&&session){
+        endSessionView();recoveryScreen();return;
+      }
+      if((event==='SIGNED_IN'||event==='TOKEN_REFRESHED')&&previousId&&nextId&&previousId!==nextId){
+        // Clear synchronously even while a prior account's network request is
+        // pending. Defer SDK calls until after the auth callback releases its lock.
+        endSessionView();showGate('Opening your workspace','<p class="muted">Checking the new session…</p>');
+        const g=generation;
+        setTimeout(()=>{if(g===generation&&authIdentity===nextId)void loadCloud()},0);
+      }
     });
     const {data,error}=await accountClient.auth.getSession();
     if(error)throw error;
+    authIdentity=data?.session?.user?.id||null;
     if(data?.session&&recoveryMode){recoveryScreen();return}
     if(data?.session){await loadCloud();return}
     recoveryMode=false;authScreen('login');

@@ -9,13 +9,13 @@ const timed=async fn=>{const t=performance.now();const result=await fn();return 
 const note=(p,name)=>({...p,audit:[...p.audit,{id:randomUUID(),date:new Date().toISOString(),action:name,detail:name}]});
 async function main(){
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REPOSITORY,'niranjanbangari54-coder/CRM_DASHBOARD');
- assert.equal(process.env.GITHUB_REF,'refs/heads/phase-4a-staging-test');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/phase-4b-security-test');
  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
- assert.ok(process.env.RUNNER_TEMP&&fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase4a-test-stack-owned')));
+ assert.ok(process.env.RUNNER_TEMP&&fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase4b-test-stack-owned')));
  assert.ok(!process.env.DOCKER_HOST&&!process.env.DOCKER_CONTEXT);
  assert.equal(process.env.PHASE2E_DB_CONTAINER,'supabase_db_CRM_DASHBOARD');
  const networks=JSON.parse(execFileSync('docker',['inspect','--format','{{json .NetworkSettings.Networks}}',process.env.PHASE2E_DB_CONTAINER],{encoding:'utf8'}));
- assert.ok(Object.hasOwn(networks,'crm-ci-phase4a'));
+ assert.ok(Object.hasOwn(networks,'crm-ci-phase4b'));
  const config=JSON.parse(execFileSync('supabase',['status','-o','json'],{encoding:'utf8'}));
  const url=config.API_URL,publicKey=config.ANON_KEY||config.PUBLISHABLE_KEY,adminKey=config.SERVICE_ROLE_KEY||config.SECRET_KEY;
  assert.ok(['http://127.0.0.1:54321','http://localhost:54321'].includes(url)&&publicKey&&adminKey);
@@ -80,7 +80,7 @@ async function main(){
  // Repeated bounded rounds over eight owners, retaining the original 24-write benchmark.
  const soakStart=performance.now(),soakWrite=[],soakRead=[];
  const states=await Promise.all(owners.map(o=>read(o)));
- for(let round=0;round<20;round++){
+ for(let round=0;round<40;round++){
   const next=states.map(st=>note(st.payload,'Fictional repeated round '+round));
   const writes=await Promise.all(owners.map((o,i)=>timed(()=>save(o,states[i].revision,next[i],i===0?winner.name:o.name))));
   writes.forEach((w,i)=>{assert.equal(must(w.result,'repeated parallel save'),states[i].revision+1);soakWrite.push(w.ms);});
@@ -88,9 +88,9 @@ async function main(){
   actual.forEach((r,i)=>{soakRead.push(r.ms);assert.equal(r.result.revision,states[i].revision+1);assert.deepEqual(r.result.payload,next[i]);states[i]=r.result;});
  }
  const sw=metrics(soakWrite),sr=metrics(soakRead);
- console.log('PERF_PHASE3D_REPEAT '+JSON.stringify({owners:8,rounds:20,writes:160,reads:160,duration_ms:Math.round(performance.now()-soakStart),write:sw,read:sr}));
+ console.log('PERF_PHASE3D_REPEAT '+JSON.stringify({owners:8,rounds:40,writes:320,reads:320,duration_ms:Math.round(performance.now()-soakStart),write:sw,read:sr}));
  assert.ok(sw.p95_ms<10000&&sr.p95_ms<10000&&sw.max_ms<20000&&sr.max_ms<20000);
- console.log('PASS: 160 repeated independent writes and reads with exact revisions and record integrity');
+ console.log('PASS: 320 repeated independent writes and reads with exact revisions and record integrity');
 }
 async function browserRecovery(owner,url,key,read){
  execFileSync(process.execPath,['scripts/build.cjs'],{env:{PATH:process.env.PATH,SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:key},stdio:'inherit'});

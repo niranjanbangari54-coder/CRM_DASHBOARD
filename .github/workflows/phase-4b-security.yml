@@ -1,16 +1,16 @@
 # Credential-free, no production, no PayPal requests or deployment.
-name: Phase 4A isolated staging rehearsal
+name: Phase 4B isolated security and quality
 on:
   push:
-    branches: [phase-4a-staging-test]
+    branches: [phase-4b-security-test]
 permissions:
   contents: read
 concurrency:
-  group: phase-4a-staging
+  group: phase-4b-security
   cancel-in-progress: false
 jobs:
   regression:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4b-security-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -60,11 +60,11 @@ jobs:
           test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
           test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
           test ! -e supabase/config.toml
-          if docker network inspect crm-ci-phase4a >/dev/null 2>&1; then exit 1; fi
-          touch "$RUNNER_TEMP/phase4a-test-stack-owned"
+          if docker network inspect crm-ci-phase4b >/dev/null 2>&1; then exit 1; fi
+          touch "$RUNNER_TEMP/phase4b-test-stack-owned"
           supabase init
-          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase4a
-          supabase start --network-id crm-ci-phase4a -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase4a-db-start.txt" 2>&1
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase4b
+          supabase start --network-id crm-ci-phase4b -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase4b-db-start.txt" 2>&1
           db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_')"
           test "$(printf '%s\n' "$db" | wc -l)" -eq 1
           echo "PHASE2E_DB_CONTAINER=$db" >> "$GITHUB_ENV"
@@ -81,15 +81,19 @@ jobs:
         run: node tests/phase4a-native-restore.cjs
         env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - name: Effective database ACLs, hostile API inputs and real cross-tab session isolation
+        run: node tests/phase4b-security.cjs
+        env:
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - name: Concurrent and repeated local API saves, lost response reconciliation and recovery
         run: node tests/phase3c-load.cjs
         env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - name: Destroy only disposable local stack
         if: always()
-        run: bash scripts/phase4a-cleanup.sh
+        run: bash scripts/phase4b-cleanup.sh
   dependencies:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4b-security-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -103,7 +107,7 @@ jobs:
       - name: Audit locked application dependencies (fail on high or critical)
         run: npm audit --audit-level=high
   acceptance:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4b-security-test'
     strategy:
       fail-fast: false
       matrix:
@@ -133,7 +137,7 @@ jobs:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
 
   browser-performance:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4b-security-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
