@@ -3,17 +3,17 @@
 // Only CRM schemas plus separately copied fictional Auth UUIDs; not an Auth or hosted PITR backup.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync}=require('node:child_process'),{randomBytes,createHash}=require('node:crypto'),{performance}=require('node:perf_hooks');
-const branch='refs/heads/phase-4b-security-test',repo='niranjanbangari54-coder/CRM_DASHBOARD';
+const branch='refs/heads/phase-4c-commercial-readiness-test',repo='niranjanbangari54-coder/CRM_DASHBOARD';
 assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REPOSITORY,repo);assert.equal(process.env.GITHUB_REF,branch);
 assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');assert.ok(process.env.RUNNER_TEMP);
-assert.ok(fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase4b-test-stack-owned')));
+assert.ok(fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase4c-test-stack-owned')));
 assert.ok(!process.env.DOCKER_HOST&&!process.env.DOCKER_CONTEXT);
 const container=process.env.PHASE2E_DB_CONTAINER;
 assert.equal(container,'supabase_db_CRM_DASHBOARD');
 const run=(args,input)=>execFileSync('docker',args,{input,encoding:undefined,stdio:['pipe','pipe','pipe'],maxBuffer:64*1024*1024,timeout:90000});
 const inside=(args,input)=>run(['exec','-i',container,...args],input);
 const networks=JSON.parse(run(['inspect','--format','{{json .NetworkSettings.Networks}}',container]).toString());
-assert.ok(Object.hasOwn(networks,'crm-ci-phase4b'));
+assert.ok(Object.hasOwn(networks,'crm-ci-phase4c'));
 const source='postgres',target='bf_phase4a_restore_'+randomBytes(6).toString('hex');
 const sql=(db,statement)=>inside(['psql','-X','-U','postgres','-d',db,'-Atq','-v','ON_ERROR_STOP=1','-c',statement]).toString().trim();
 const tableNames=['public.profiles','public.workspaces','public.workspace_members','public.workspace_data','bf_private.subscription_plans','bf_private.subscription_trials','bf_private.paypal_sandbox_checkouts','bf_private.paypal_sandbox_events'];

@@ -1,3 +1,9 @@
+# Phase 4C — isolated international commercial readiness preview
+
+**Do not deploy or merge this branch.** The approved work uses fictional data and disposable local tests only. No real payments, new subscriptions, credential changes, production changes or hosted deployment. See [Phase 4C commercial readiness and launch gates](PHASE_4C_INTERNATIONAL_COMMERCIAL_READINESS.md). The historical Phase 1 documentation below is retained for context only; its setup instructions are not authorized for this branch.
+
+---
+
 # BusinessFlow 360 AI — Supabase cloud pilot (Phase 1)
 
 AI Digital Growth Hub · Vercel/GitHub deployment upgrade

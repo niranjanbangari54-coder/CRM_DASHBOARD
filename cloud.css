@@ -97,3 +97,33 @@ body.dark { --primary:#b9aaff; }
 @media(prefers-reduced-motion:reduce) {
  *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important; }
 }
+
+/* Phase 4C: public-facing informational preview; no external assets or tracking. */
+.commercial-shell { width:min(1120px,100%); margin:0 auto; color:var(--text); }
+.commercial-nav { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding:12px 0 22px; }
+.commercial-brand { display:flex; align-items:center; gap:11px; font-weight:800; font-size:17px; }
+.commercial-brand .account-logo { flex:none; width:42px; height:42px; font-size:16px; border-radius:12px; }
+.commercial-hero { display:grid; grid-template-columns:1.35fr 1fr; align-items:center; gap:32px; background:#192340; color:#fff; padding:clamp(20px,5vw,56px); border-radius:24px; }
+.commercial-hero h1 { font-size:clamp(30px,4.5vw,54px); line-height:1.12; letter-spacing:-1.2px; margin:12px 0; }
+.commercial-hero p { color:#e2e5f5; line-height:1.65; }
+.commercial-hero .actions { margin-top:22px; flex-wrap:wrap; }
+.commercial-hero .btn.primary { background:#d8ccff; color:#192340; border-color:#d8ccff; }
+.commercial-hero .btn:not(.primary) { background:transparent; color:white; border:1px solid #bab9d2; }
+.commercial-hero h1:focus-visible,.commercial-hero button:focus-visible { outline:3px solid #e6ddff; outline-offset:4px; }
+.commercial-kicker { color:var(--muted); font-size:12px; font-weight:700; }
+.commercial-workflow { border:1px solid #697397; padding:22px; border-radius:16px; background:#262f51; }
+.commercial-workflow h2 { font-size:19px; }
+.commercial-workflow ol { list-style:none; padding:0; margin:14px 0 0; display:grid; gap:12px; }
+.commercial-workflow li { display:flex; flex-direction:column; border-top:1px solid #697397; padding:12px 0 0; gap:4px; }
+.commercial-workflow li span { color:#e2e5f5; font-size:13px; }
+.commercial-section { margin-top:30px; }
+.commercial-section > h2,.commercial-info h2 { margin-bottom:10px; font-size:23px; }
+.commercial-section > p { margin:0 0 14px; line-height:1.6; }
+.commercial-plan .commercial-period { color:var(--muted); font-size:12px; font-weight:500; }
+.commercial-plan .commercial-scope { color:var(--muted); font-size:13px; font-weight:700; margin-top:8px; }
+.commercial-info { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.commercial-info p,.commercial-faq p { line-height:1.7; margin:8px 0; }
+.commercial-faq details { padding:16px 20px; background:var(--card); border:1px solid var(--line); border-radius:12px; margin:8px 0; overflow-wrap:anywhere; }
+.commercial-faq summary { cursor:pointer; font-weight:650; }
+.commercial-footer { color:var(--muted); font-size:12px; padding:24px 0 8px; }
+@media(max-width:760px) { .commercial-hero,.commercial-info,.commercial-plans { grid-template-columns:1fr; } .commercial-hero { gap:20px; } }

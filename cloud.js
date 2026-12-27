@@ -98,14 +98,36 @@ function setAccountMessage(message,error=false){
 }
 const accountInput=(label,name,type='text',extra='')=>'<label>'+esc(label)+'<input class="field" name="'+name+'" type="'+type+'" required '+extra+'></label>';
 const accountAction=(text,action)=>'<button class="linkbtn" type="button" data-account="'+action+'">'+esc(text)+'</button>';
+// Commercial preview is an informational, credential-free view. All prices are
+// proposals; the database remains authoritative for actual pilot entitlements.
+const commercialPlans=Object.freeze([
+  {code:'starter',label:'Starter',monthly_price_cents:2900,features:['Products, inventory and manual POS','Customer records, leads and suppliers','Expenses, invoices, reports and exports'],scope:'Owner-only pilot features'},
+  {code:'professional',label:'Professional',monthly_price_cents:7900,features:['Advanced CRM and team permissions','Connected AI and marketing automation','Additional integrations'],scope:'Planned; not available'},
+  {code:'business',label:'Business',monthly_price_cents:14900,features:['Multi-location operations','Advanced inventory and API access','Priority support and knowledge base'],scope:'Planned; not available'}
+]);
+const planPrice=p=>'USD '+(p.monthly_price_cents/100).toFixed(0);
+const commercialPlanMarkup=(p,button='')=>'<article class="card priceplan commercial-plan" data-plan-code="'+esc(p.code)+'"><p class="commercial-kicker">Proposed plan</p><h2>'+esc(p.label)+'</h2><div class="big">'+esc(planPrice(p))+'<span class="commercial-period"> / month</span></div><p class="commercial-scope">'+esc(p.scope)+'</p><ul>'+p.features.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul>'+button+'</article>';
+const commercialLimitations='<p class="muted">Workspace records use one selected business currency. Subscription proposals are in USD. No automatic FX conversion, regional tax compliance, live payment collection or country-specific payment eligibility is provided.</p>';
+const commercialAccess='<p>For an eligible signed-in owner, the 14-day Starter pilot trial requires no payment details and ends in read-only access. In the tested entitlement design, ordinary cancellation preserves access until the verified paid-through date, then read-only access with exports. No paid subscriptions can be purchased here.</p>';
+function commercialScreen(){
+  if(cloudMode||signedUser||recoveryMode)return;
+  hideApp();
+  gate.innerHTML='<div class="commercial-shell"><header class="commercial-nav"><div class="commercial-brand"><div class="account-logo" aria-hidden="true">BF</div><span>BusinessFlow 360 AI</span></div><button type="button" class="btn" data-account="login">Back to account access</button></header>'+
+  '<section class="commercial-hero"><div><p class="commercial-kicker">AI Digital Growth Hub · Test preview</p><h1 tabindex="-1">Manage your business.<br>Know your numbers.</h1><p>Bring products, stock, sales and customer records into one workspace. Explore the fictional sample business before setting up your own test workspace.</p><div class="actions"><button class="btn primary" type="button" data-account="demo">Explore demo</button>'+(accountClient?'<button class="btn" type="button" data-account="signup">Create test account</button>':'')+'</div></div><div class="commercial-workflow"><h2>One connected workflow</h2><ol><li><strong>Stock</strong><span>Track products and inventory</span></li><li><strong>Sell</strong><span>Record manual POS sales and invoices</span></li><li><strong>Follow up</strong><span>Manage customers and leads</span></li><li><strong>Review</strong><span>See reports and export records</span></li></ol></div></section>'+
+  '<section class="commercial-section" aria-labelledby="commercial-prices"><h2 id="commercial-prices">Proposed monthly pricing</h2><p class="muted">Preview only. No checkout, charges or paid plan activation. Higher-tier features are planned, not included in the owner-only pilot.</p><div class="grid3 commercial-plans">'+commercialPlans.map(p=>commercialPlanMarkup(p)).join('')+'</div></section>'+
+  '<section class="commercial-section commercial-info"><div class="card cardBody"><h2>International workspace setup</h2><p>Choose your business type and country. Select one record currency from '+currencies.join(', ')+'.</p>'+commercialLimitations+'</div><div class="card cardBody"><h2>Trial and access</h2>'+commercialAccess+'</div></section>'+
+  '<section class="commercial-section commercial-faq"><h2>Before you get started</h2><details><summary>Can I use this with real customer data?</summary><p>No. This isolated test preview uses fictional data only. Demo records stay in this browser; a configured cloud pilot stores test account and workspace records in its test database.</p></details><details><summary>How do I keep a copy of my records?</summary><p>Use the workspace JSON backup and available CSV exports. Read-only workspaces keep existing records accessible while their account and workspace remain available.</p></details><details><summary>What about AI, payment gateways and teams?</summary><p>The demo contains local insights, manual payment records and illustrative settings. Connected AI services, live gateways and multi-user authorization are not included in this pilot.</p></details><details><summary>How do I get support?</summary><p>For this preview, report a reproducible problem to your test administrator. Include the screen, error message and steps using fictional data; never send passwords, API secrets or customer records. Commercial support channels, privacy terms and refund rules are not finalized.</p></details></section>'+
+  '<footer class="commercial-footer">BusinessFlow 360 AI from AI Digital Growth Hub · Isolated test preview — not open for sale.</footer></div>';
+  gate.querySelector('h1').focus();
+}
 function authScreen(mode='login',message='',error=false){
   if(!accountClient){
-    showGate('Explore the dashboard','<p class="muted">Cloud access is not configured for this deployment. You can still explore a local sample workspace.</p><button class="btn primary" data-account="demo">Explore demo</button>',message,error);
+    showGate('Explore the dashboard','<p class="muted">Cloud access is not configured for this deployment. You can still explore a local sample workspace.</p><button class="btn primary" data-account="demo">Explore demo</button>'+accountAction('View plans and product overview','commercial'),message,error);
     return;
   }
   let isSignup=mode==='signup',isReset=mode==='reset';
   let form='<form id="authForm" data-mode="'+mode+'">'+(isSignup?accountInput('Your name','displayName','text','maxlength="100" autocomplete="name"'):'')+accountInput('Email address','email','email','autocomplete="email" maxlength="254"')+(isReset?'':accountInput('Password','password','password',isSignup?'autocomplete="new-password" minlength="8" maxlength="72"':'autocomplete="current-password" maxlength="72"'))+'<button class="btn primary" type="submit">'+(isSignup?'Create account':isReset?'Send reset link':'Sign in')+'</button></form>';
-  showGate(isSignup?'Create your account':isReset?'Reset your password':'Sign in to your workspace',form+'<div class="account-links">'+(mode==='login'?accountAction('Create an account','signup')+accountAction('Forgot password?','reset'):accountAction('Back to sign in','login'))+'</div><button class="btn" type="button" data-account="demo">Explore sample demo</button><p class="sub">Cloud access is a test pilot. Use sample data only; no real subscriptions or payments are enabled.</p>',message,error);
+  showGate(isSignup?'Create your account':isReset?'Reset your password':'Sign in to your workspace',form+'<div class="account-links">'+(mode==='login'?accountAction('Create an account','signup')+accountAction('Forgot password?','reset'):accountAction('Back to sign in','login'))+'</div><button class="btn" type="button" data-account="demo">Explore sample demo</button><p class="sub">Cloud access is a test pilot. Use sample data only; no real subscriptions or payments are enabled.</p>'+accountAction('View plans and product overview','commercial'),message,error);
 }
 function recoveryScreen(message='',error=false){
   recoveryMode=true;
@@ -113,7 +135,7 @@ function recoveryScreen(message='',error=false){
 }
 function onboardingScreen(message='',error=false){
   const options=vals=>vals.map(x=>'<option>'+esc(x)+'</option>').join('');
-  showGate('Create your first business','<p class="muted">Start with a blank cloud workspace. Existing demo records stay in this browser.</p><form id="authForm" data-mode="onboarding">'+accountInput('Business name','name','text','maxlength="120"')+'<label>Industry<select class="field" name="industry" required><option value="">Select industry</option>'+options(industries)+'</select></label>'+accountInput('Country','country','text','maxlength="100"')+'<label>Currency<select class="field" name="currency" required><option value="">Select currency</option>'+options(currencies)+'</select></label><button class="btn primary" type="submit">Create workspace</button></form>'+accountAction('Sign out','logout'),message,error);
+  showGate('Create your first business','<p class="muted">Start with a blank cloud workspace using fictional data. Existing demo records stay in this browser. Choose your record currency carefully; it locks once monetary records exist. Proposed subscription pricing is separate and in USD.</p><form id="authForm" data-mode="onboarding">'+accountInput('Business name','name','text','maxlength="120"')+'<label>Industry<select class="field" name="industry" required><option value="">Select industry</option>'+options(industries)+'</select></label>'+accountInput('Country','country','text','maxlength="100"')+'<label>Currency<select class="field" name="currency" required><option value="">Select currency</option>'+options(currencies)+'</select></label><button class="btn primary" type="submit">Create workspace</button></form>'+accountAction('Sign out','logout'),message,error);
 }
 function demoMode(){
   if(accountLoading||pendingSave||recoveryMode)return;
@@ -275,6 +297,7 @@ gate.addEventListener('click',async event=>{
   if(type==='demo')demoMode();
   else if(type==='logout')await signOut();
   else if(type==='retry')await loadCloud();
+  else if(type==='commercial')commercialScreen();
   else authScreen(type);
 });
 gate.addEventListener('submit',submitAccount);
@@ -290,12 +313,6 @@ accountButton.addEventListener('click',async ()=>{
 });
 
 // Phase 2A: server-recorded Starter pilot trial; no paid access or checkout.
-const originalBillingPage = pages.billing;
-const billingFeatures = {
-  starter:['One location (proposed)','Two team members (planned)','Products, CRM and POS','Basic inventory and reports'],
-  professional:['Up to ten team members (planned)','Advanced CRM (planned)','AI assistant and integrations (planned)','Marketing automation (planned)'],
-  business:['Multiple branches (planned)','Advanced AI and knowledge base (planned)','API and advanced inventory (planned)','Priority support (proposed)']
-};
 const validBillingStates = ['not_started','trialing','expired','used_elsewhere'];
 function billingStatusMarkup(result) {
   const labels={not_started:'No trial started',trialing:'Trial active',expired:'Trial expired',used_elsewhere:'Trial used on another workspace'};
@@ -376,25 +393,25 @@ actions.sandboxOpen=()=>{
   }catch{toast('Sandbox approval link unavailable.','error');}
 };
 pages.billing=()=>{
-  if(!cloudMode)return originalBillingPage();
+  if(!cloudMode)return head('Subscription plans','Proposed USD monthly pricing · Demo only. Checkout disabled.')+'<div class="panelnote" style="margin-bottom:16px">No paid plan activation or commercial feature limits. Higher-tier features are planned.</div><div class="grid3">'+commercialPlans.map(p=>commercialPlanMarkup(p)).join('')+'</div><div class="card cardBody" style="margin-top:16px">'+commercialLimitations+commercialAccess+'</div>';
   const entry=billingStates.get(W().id);
   const header=head('Subscription plans','USD monthly pricing · Local sandbox only. Checkout disabled.',act('Refresh status','refreshBilling'));
   const note='<div class="panelnote" style="margin-bottom:16px">Monthly test entitlement and trial access are enforced by the local database. Team limits, plan-specific features, one-time access and real checkout are not enabled. Read-only workspaces retain existing records and exports.</div>';
   if(!entry||entry.loading)return header+note+'<div class="card cardBody" role="status">Checking subscription status…</div>';
   if(entry.error)return header+note+'<div class="card cardBody" role="status"><strong>Subscription status unavailable.</strong><p class="muted">Refresh status or contact the administrator to confirm the Phase 2 database migration.</p></div>';
   const result=entry.result;
-  return header+note+billingStatusMarkup(result)+sandboxMarkup()+'<div class="grid3">'+result.plans.map(p=>{
-    const price=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(p.monthly_price_cents/100);
+  return header+note+billingStatusMarkup(result)+sandboxMarkup()+'<div class="grid3">'+commercialPlans.map(p=>{
     const trialAllowed=['not_started','pending'].includes(entitlementStates.get(W().id)?.result?.state);
     const trialButton=p.code==='starter'&&result.status==='not_started'&&trialAllowed
       ?'<button class="btn primary" data-action="startPilotTrial">Start 14-day pilot trial</button>'
       :'<button class="btn small" disabled>Paid billing not connected</button>';
-    return '<div class="card priceplan">'+badge(p.code==='starter'&&result.status==='trialing'?'Trial active':'Proposed plan',p.code==='starter'&&result.status==='trialing'?'green':'neutral')+'<h2>'+esc(p.label)+'</h2><div class="big">'+esc(price)+'<span class="muted" style="font-size:12px;font-weight:500"> / month</span></div><ul>'+billingFeatures[p.code].map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+trialButton+sandboxPlanButtons(p)+'</div>';
-  }).join('')+'</div><div class="card cardBody" style="margin-top:16px"><h2 class="sectionTitle">White label — starting at $999 setup</h2><p class="muted">Proposed custom branding and integration package. No checkout enabled.</p></div>';
+    return commercialPlanMarkup(p,trialButton+sandboxPlanButtons(p));
+  }).join('')+'</div><div class="card cardBody" style="margin-top:16px">'+commercialLimitations+commercialAccess+'</div>';
+
 };
 function validBillingResponse(data) {
   if(!data||data.mode!=='pilot'||!validBillingStates.includes(data.status)||!Array.isArray(data.plans)||data.plans.length!==3||!Number.isFinite(Date.parse(data.server_now)))return false;
-  if(new Set(data.plans.map(p=>p.code)).size!==3||!data.plans.every(p=>Object.hasOwn(billingFeatures,p.code)&&typeof p.label==='string'&&p.currency==='USD'&&Number.isInteger(p.monthly_price_cents)&&p.monthly_price_cents>0))return false;
+  if(new Set(data.plans.map(p=>p?.code)).size!==3||!data.plans.every(p=>p&&p.currency==='USD'&&commercialPlans.some(c=>p.code===c.code&&p.label===c.label&&p.monthly_price_cents===c.monthly_price_cents)))return false;
   if(['trialing','expired'].includes(data.status)&&(!Number.isFinite(Date.parse(data.started_at))||!Number.isFinite(Date.parse(data.expires_at))))return false;
   return true;
 }
