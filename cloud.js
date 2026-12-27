@@ -407,7 +407,7 @@ actions.startPilotTrial=()=>requestBilling(true);
 
 actions.reloadCloud=()=>{if(cloudMode&&!pendingSave&&!failedSave)loadCloud()};
 // Phase 2D: UI is a convenience layer; the DB write RPC enforces access.
-const readOnlyActions=new Set(['menu','theme','closeModal','overlayClose','newWorkspace','goInvoices','goDashboard',
+const readOnlyActions=new Set(['menu','closeMenu','mobileSearch','theme','closeModal','overlayClose','newWorkspace','goInvoices','goDashboard',
   'invoiceView','printInvoice','backup','audit','exportProducts','exportSales','exportCustomers','exportExpenses',
   'refreshBilling','startPilotTrial','reloadCloud','refreshEntitlement']);
 const phase2D=()=>window.BUSINESSFLOW_CONFIG?.sandboxEntitlements===true;
