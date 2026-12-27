@@ -9,8 +9,8 @@ const timed=async fn=>{const t=performance.now();const result=await fn();return 
 const note=(p,name)=>({...p,audit:[...p.audit,{id:randomUUID(),date:new Date().toISOString(),action:name,detail:name}]});
 async function main(){
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REPOSITORY,'niranjanbangari54-coder/CRM_DASHBOARD');
- assert.equal(process.env.GITHUB_REF,'refs/heads/phase-3d-scalability-test');
- assert.ok(process.env.RUNNER_TEMP&&fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase3d-test-stack-owned')));
+ assert.equal(process.env.GITHUB_REF,'refs/heads/phase-3e-release-readiness-test');
+ assert.ok(process.env.RUNNER_TEMP&&fs.existsSync(path.join(process.env.RUNNER_TEMP,'phase3e-test-stack-owned')));
  assert.ok(!process.env.DOCKER_HOST&&!process.env.DOCKER_CONTEXT);
  const config=JSON.parse(execFileSync('supabase',['status','-o','json'],{encoding:'utf8'}));
  const url=config.API_URL,publicKey=config.ANON_KEY||config.PUBLISHABLE_KEY,adminKey=config.SERVICE_ROLE_KEY||config.SECRET_KEY;
