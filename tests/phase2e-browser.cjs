@@ -10,6 +10,16 @@ async function browserSession(state,session){
   assert.equal(state.API_URL,DB);
   execFileSync(process.execPath,[path.join(ROOT,'scripts/build.cjs')],{cwd:ROOT,env:{PATH:process.env.PATH,SUPABASE_URL:DB,SUPABASE_PUBLISHABLE_KEY:state.ANON_KEY||state.PUBLISHABLE_KEY},stdio:'pipe'});
   const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/cloud.css':'cloud.css','/cloud.js':'cloud.js','/config.js':'config.js','/supabase-sdk.js':'supabase-sdk.js'};
+  let closeServer;
+  if(process.env.PHASE4A_STAGING_REHEARSAL==='1'){
+    const {prepareRelease,startStaging}=require('../server/phase4a-staging.cjs');
+    const publicKey=state.ANON_KEY||state.PUBLISHABLE_KEY;
+    const stage=await startStaging({publicKey,expected:prepareRelease({publicKey}),port:3000});
+    closeServer=stage.close;
+    try{assert.equal(stage.origin,ORIGIN);assert.equal((await fetch(ORIGIN+'/readyz')).status,200,'Actual local Auth/PostgREST staging readiness');}
+    catch(e){await closeServer();throw e;}
+    console.log('PASS: actual local Auth and PostgREST readiness behind frozen staging release');
+  }else{
   const server=http.createServer((req,res)=>{
     const name=files[req.url?.split('?')[0]];
     if(req.method!=='GET'||!name){res.writeHead(404);return res.end('Not found');}
@@ -17,6 +27,8 @@ async function browserSession(state,session){
     res.end(fs.readFileSync(path.join(ROOT,'dist',name)));
   });
   await new Promise((r,j)=>{server.once('error',j);server.listen(3000,'127.0.0.1',r);});
+  closeServer=()=>new Promise(r=>server.close(r));
+  }
   let browser,context;
   try{
     browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
@@ -59,8 +71,8 @@ async function browserSession(state,session){
         assert.equal((await dl).suggestedFilename(),'businessflow-workspace.json');
         assert.deepEqual(unexpected,[]);
       },
-      async close(){await browser.close();await new Promise(r=>server.close(r));}
+      async close(){await browser.close();await closeServer();}
     };
-  }catch(e){await browser?.close();await new Promise(r=>server.close(r));throw e;}
+  }catch(e){await browser?.close();await closeServer();throw e;}
 }
 module.exports={browserSession};

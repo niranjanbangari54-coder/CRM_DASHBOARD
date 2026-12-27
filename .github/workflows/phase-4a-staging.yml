@@ -1,16 +1,16 @@
 # Credential-free, no production, no PayPal requests or deployment.
-name: Phase 3E isolated release readiness
+name: Phase 4A isolated staging rehearsal
 on:
   push:
-    branches: [phase-3e-release-readiness-test]
+    branches: [phase-4a-staging-test]
 permissions:
   contents: read
 concurrency:
-  group: phase-3e-release-readiness
+  group: phase-4a-staging
   cancel-in-progress: false
 jobs:
   regression:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-3e-release-readiness-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -22,7 +22,7 @@ jobs:
           node-version: '22'
       - run: npm ci
       - name: Test build, disabled billing and hostile requests
-        run: node --test --test-concurrency=1 tests/build.test.cjs tests/phase2f-http.test.cjs tests/phase2e-provider.test.cjs tests/phase3e-release.test.cjs
+        run: node --test --test-concurrency=1 tests/build.test.cjs tests/phase2f-http.test.cjs tests/phase2e-provider.test.cjs tests/phase3e-release.test.cjs tests/phase4a-staging.test.cjs
         env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - name: Install pinned test-only packages
@@ -55,15 +55,16 @@ jobs:
           version: '3.8.0'
       - name: Start disposable stack on loopback network
         run: |
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
           test -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}"
           test -z "$(docker ps -a --format '{{.Names}}' | grep '^supabase_' || true)"
           test -z "$(docker volume ls --format '{{.Name}}' | grep '^supabase_' || true)"
           test ! -e supabase/config.toml
-          if docker network inspect crm-ci-phase3e >/dev/null 2>&1; then exit 1; fi
-          touch "$RUNNER_TEMP/phase3e-test-stack-owned"
+          if docker network inspect crm-ci-phase4a >/dev/null 2>&1; then exit 1; fi
+          touch "$RUNNER_TEMP/phase4a-test-stack-owned"
           supabase init
-          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase3e
-          supabase start --network-id crm-ci-phase3e -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase3e-db-start.txt" 2>&1
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 crm-ci-phase4a
+          supabase start --network-id crm-ci-phase4a -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase4a-db-start.txt" 2>&1
           db="$(docker ps --format '{{.Names}}' | grep '^supabase_db_')"
           test "$(printf '%s\n' "$db" | wc -l)" -eq 1
           echo "PHASE2E_DB_CONTAINER=$db" >> "$GITHUB_ENV"
@@ -71,8 +72,13 @@ jobs:
         run: node tests/supabase-local.cjs
         env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
-      - name: Real local browser and database integration with simulated provider
+      - name: Frozen local staging release, real browser and database with simulated provider
         run: node tests/phase2e-ci.cjs
+        env:
+          PHASE4A_STAGING_REHEARSAL: "1"
+          NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
+      - name: Native CRM logical backup and independent database recovery
+        run: node tests/phase4a-native-restore.cjs
         env:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - name: Concurrent and repeated local API saves, lost response reconciliation and recovery
@@ -81,9 +87,9 @@ jobs:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
       - name: Destroy only disposable local stack
         if: always()
-        run: bash scripts/phase3e-cleanup.sh
+        run: bash scripts/phase4a-cleanup.sh
   dependencies:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-3e-release-readiness-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -97,7 +103,7 @@ jobs:
       - name: Audit locked application dependencies (fail on high or critical)
         run: npm audit --audit-level=high
   acceptance:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-3e-release-readiness-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
     strategy:
       fail-fast: false
       matrix:
@@ -127,7 +133,7 @@ jobs:
           NODE_OPTIONS: --require=./scripts/phase2f-network-guard.cjs
 
   browser-performance:
-    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-3e-release-readiness-test'
+    if: github.repository == 'niranjanbangari54-coder/CRM_DASHBOARD' && github.ref == 'refs/heads/phase-4a-staging-test'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
