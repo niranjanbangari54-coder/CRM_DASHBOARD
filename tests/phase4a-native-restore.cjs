@@ -23,9 +23,29 @@ const digest=x=>sha(JSON.stringify(x));
 const uuid=v=>{assert.match(v,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);return "'"+v+"'::uuid";};
 const authenticated=(db,user,query)=>sql(db,"set role authenticated; select set_config('request.jwt.claim.sub',"+uuid(user)+"::text,false); "+query).split('\n').at(-1);
 const started=performance.now();
-let created=false;
+let created=false,listCreated=false;
+const tocPath='/tmp/'+target+'.list';
+// Platform-level default ACLs of other owners are not portable into the
+// CRM-only destination. Preserve every existing object ACL and verify
+// effective privileges from the actual source and restored catalogs.
+const perms=db=>JSON.parse(sql(db,`select coalesce(jsonb_agg(v order by v::text),'[]'::jsonb) from (
+ select jsonb_build_array('table',n.nspname,c.relname,r.role,p.priv,has_table_privilege(r.role,c.oid,p.priv)) v
+ from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+ cross join (values ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),('TRUNCATE'),('REFERENCES'),('TRIGGER')) p(priv)
+ where n.nspname in ('public','bf_private') and c.relkind='r'
+ union all
+ select jsonb_build_array('function',n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),r.role,has_function_privilege(r.role,p.oid,'EXECUTE')) v
+ from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+ where n.nspname in ('public','bf_private') and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e')
+ union all
+ select jsonb_build_array('schema',n.nspname,r.role,p.priv,has_schema_privilege(r.role,n.oid,p.priv)) v
+ from pg_namespace n cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+ cross join (values ('USAGE'),('CREATE')) p(priv) where n.nspname in ('public','bf_private')
+ ) q`));
 try{
-  const before=snapshot(source);
+  const before=snapshot(source),beforePerms=perms(source);
   const users=JSON.parse(sql(source,"select coalesce(jsonb_agg(id order by id),'[]'::jsonb) from auth.users"));
   assert.ok(users.length>=4);assert.ok(before['public.workspaces'].length>=3);
   const cancelled=before['bf_private.paypal_sandbox_checkouts'].find(x=>x.status==='cancelled'&&Date.parse(x.paid_through)<Date.now());
@@ -43,7 +63,14 @@ try{
   sql(target,'insert into auth.users(id) values '+users.map(u=>'('+uuid(u)+')').join(','));
   const toc=inside(['pg_restore','--list'],dump).toString();
   if(/\bSCHEMA - public\b/.test(toc))sql(target,'drop schema public;');
-  inside(['pg_restore','-U','postgres','-d',target,'--no-owner','--exit-on-error','--single-transaction'],dump);
+  const lines=toc.split('\n');
+  const excluded=lines.filter(l=>/^\d+;.*\bDEFAULT ACL\b.*\bsupabase_admin\s*$/.test(l));
+  const filtered=lines.filter(l=>!excluded.includes(l)).join('\n');
+  listCreated=true;
+  inside(['sh','-c','umask 077; cat > "$1"','sh',tocPath],filtered);
+  inside(['pg_restore','-U','postgres','-d',target,'--no-owner','--exit-on-error','--single-transaction','--use-list='+tocPath],dump);
+  console.log('Platform default ACL entries excluded from CRM-only recovery: '+excluded.length);
+  assert.deepEqual(perms(target),beforePerms,'Restored effective table, schema and function privileges must match');
   const after=snapshot(target);
   assert.deepEqual(after,before,'All CRM rows must match exactly including revisions, subscriptions and events');
   const validConstraints=sql(target,"select count(*) from pg_constraint c join pg_namespace n on n.oid=c.connamespace where n.nspname in ('public','bf_private') and not c.convalidated");
@@ -64,8 +91,10 @@ try{
   assert.throws(()=>authenticated(target,owner,blockedSave));
   assert.equal(digest(snapshot(target)),digest(before));
   assert.equal(digest(snapshot(source)),digest(before),'Recovery rehearsal must not modify source CRM records');
-  console.log('PHASE4A_NATIVE_RESTORE '+JSON.stringify({tables:tableNames.length,workspaces:before['public.workspaces'].length,checkout_events:before['bf_private.paypal_sandbox_events'].length,backup_bytes:dump.length,backup_ms:backupMs,restore_verify_ms:Math.round(performance.now()-restoreStart),matching_hash:true}));
+  assert.deepEqual(perms(source),beforePerms,'Source permissions unchanged');
+  console.log('PHASE4A_NATIVE_RESTORE '+JSON.stringify({tables:tableNames.length,workspaces:before['public.workspaces'].length,checkout_events:before['bf_private.paypal_sandbox_events'].length,backup_bytes:dump.length,backup_ms:backupMs,restore_verify_ms:Math.round(performance.now()-restoreStart),matching_hash:true,matching_object_privileges:true,platform_default_acl_excluded:excluded.length}));
   console.log('PASS: native logical backup restored into independent disposable database; exact CRM data, RLS, expired access, anonymous/direct-write denial and unchanged source confirmed');
 }finally{
+  if(listCreated)inside(['rm','-f','--',tocPath]);
   if(created){inside(['dropdb','-U','postgres',target]);assert.equal(sql(source,"select count(*) from pg_database where datname='"+target+"'"),'0');console.log('PASS: independent restore database removed');}
 }
