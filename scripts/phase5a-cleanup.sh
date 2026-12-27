@@ -12,7 +12,7 @@ if ! test -f "$RUNNER_TEMP/phase5a-test-stack-owned"; then
   exit 0
 fi
 network=crm-ci-phase5a
-if test -e supabase/config.toml; then
+if test -e supabase/config.toml || test -e supabase/config.jsonc || test -e supabase/config.json; then
   if ! supabase stop --no-backup > "$RUNNER_TEMP/phase5a-db-stop.txt" 2>&1; then
     echo "CLI stop incomplete; checking exact disposable resources."
   fi

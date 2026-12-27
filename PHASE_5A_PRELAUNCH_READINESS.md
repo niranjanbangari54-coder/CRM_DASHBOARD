@@ -88,6 +88,7 @@ Measure and document the real target's capabilities before launch.
 ## References to check when configuring a later authorized environment
 
 - https://supabase.com/docs/guides/local-development/cli/config
+- https://supabase.com/docs/guides/local-development/cli/config-formats
 - https://supabase.com/docs/guides/auth/redirect-urls
 - https://supabase.com/docs/guides/platform/going-into-prod
 - https://supabase.com/docs/guides/auth/auth-smtp
